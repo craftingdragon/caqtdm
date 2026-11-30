@@ -116,7 +116,7 @@ void CaScriptDialog::accept()
         return;
     }
     if (QDesignerFormWindowInterface *form = QDesignerFormWindowInterface::findFormWindow(m_widget)) {
-        form->cursor()->setProperty(m_property,
+        form->cursor()->setWidgetProperty(m_widget, m_property,
             QString::fromUtf8(QJsonDocument(entries).toJson(QJsonDocument::Compact)));
         QDialog::accept();
     } else {

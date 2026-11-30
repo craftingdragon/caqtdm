@@ -904,7 +904,10 @@ void TestCaScript::channelDialogSavesThroughDesignerCursor()
     QSignalSpy accepted(&dialog, &QDialog::accepted);
     save->click();
     QCOMPARE(accepted.count(), 1);
-    const auto saved = form.fakeCursor()->properties;
+    const auto *cursor = form.fakeCursor();
+    QVERIFY(cursor->properties.isEmpty());
+    QCOMPARE(cursor->propertyWidget, static_cast<QWidget *>(&widget));
+    const auto &saved = cursor->widgetProperties;
     QCOMPARE(saved.size(), 1);
     QVERIFY(saved.contains(property));
     const QJsonDocument expected = QJsonDocument::fromJson(QStringLiteral(
@@ -936,10 +939,12 @@ void TestCaScript::channelDialogRejectsInvalidConfiguration()
     QPushButton *save = buttons->button(QDialogButtonBox::Ok);
     QVERIFY(save);
     QSignalSpy accepted(&dialog, &QDialog::accepted);
+    const auto *cursor = form.fakeCursor();
     table->item(1, 1)->setText(QStringLiteral("first"));
     save->click();
     QCOMPARE(accepted.count(), 0);
-    QVERIFY(form.fakeCursor()->properties.isEmpty());
+    QVERIFY(cursor->properties.isEmpty());
+    QVERIFY(cursor->widgetProperties.isEmpty());
     QLabel *error = dialog.findChild<QLabel *>(QStringLiteral("configurationError"));
     QVERIFY(error);
     QVERIFY(!error->text().isEmpty());
@@ -947,12 +952,15 @@ void TestCaScript::channelDialogRejectsInvalidConfiguration()
     table->item(0, 0)->setText(QStringLiteral("   "));
     save->click();
     QCOMPARE(accepted.count(), 0);
-    QVERIFY(form.fakeCursor()->properties.isEmpty());
+    QVERIFY(cursor->properties.isEmpty());
+    QVERIFY(cursor->widgetProperties.isEmpty());
     QVERIFY(!error->text().isEmpty());
     table->item(0, 0)->setText(QStringLiteral("internal://first"));
     save->click();
     QCOMPARE(accepted.count(), 1);
-    QVERIFY(form.fakeCursor()->properties.contains(property));
+    QVERIFY(cursor->properties.isEmpty());
+    QCOMPARE(cursor->propertyWidget, static_cast<QWidget *>(&widget));
+    QVERIFY(cursor->widgetProperties.contains(property));
 }
 
 void TestCaScript::inputConfigurationSurvivesJsonRoundTrip()
