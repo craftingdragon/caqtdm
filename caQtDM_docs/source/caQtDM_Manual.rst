@@ -2964,10 +2964,6 @@ has no equivalent in MEDM
       Reports the outcome of script execution. Individual output writes
       can still be rejected by the viewer.
 
-   ``outputValuesReady(const QVariantMap &values)``
-      Emitted after a successful execution with output assignments. The map
-      holds candidate values keyed by alias or configured output channel name.
-
    ``scriptInfo(const QString &message)``
       Reports informational console messages.
 
