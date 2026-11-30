@@ -3627,20 +3627,26 @@ void CaQtDM_Lib::HandleWidget(QWidget *w1, QString macro, bool firstPass, bool t
             postMessageAndLog(QtCriticalMsg, message.data(), caQtDMLibLog);
         });
 
-        const QStringList errors = scriptWidget->inputConfigurationErrors()
-                                   + scriptWidget->outputConfigurationErrors()
-                                   + scriptWidget->triggerConfigurationErrors();
+        QStringList errors = scriptWidget->inputConfigurationErrors()
+                             + scriptWidget->outputConfigurationErrors()
+                             + scriptWidget->triggerConfigurationErrors();
+        if (errors.isEmpty()) {
+            QStringList resolvedTargets;
+            const auto outputs = scriptWidget->getOutputChannels();
+            for (const auto &output : outputs) {
+                QString target = output.channel;
+                reaffectText(map, &target, w1);
+                resolvedTargets.append(target);
+            }
+            scriptWidget->freezeChannelBindings(resolvedTargets);
+            errors = scriptWidget->outputConfigurationErrors();
+        }
         if (!errors.isEmpty()) {
             integerList.append(0);
             scriptWidget->setProperty("MonitorList", integerList);
             scriptWidget->reportConfigurationErrors(errors);
             return;
         }
-
-        QList<caScript::InputChannel> outputs = scriptWidget->getOutputChannels();
-        for (caScript::InputChannel &output : outputs) reaffectText(map, &output.channel, w1);
-        scriptWidget->setOutputChannels(outputs);
-        scriptWidget->freezeChannelBindings();
 
         const QList<caScript::InputChannel> inputs = scriptWidget->getInputChannels();
         for (int i = 0; i < inputs.size(); ++i) {
@@ -7594,13 +7600,12 @@ void CaQtDM_Lib::Callback_ScriptOutputs(const QVariantMap &values)
         return channel;
     };
     QMap<QString, int> counts;
-    const auto outputs = widget->getOutputChannels();
-    for (const auto &output : outputs) ++counts[targetName(output.channel)];
+    const auto outputs = widget->getOutputBindings();
+    for (const auto &output : outputs) ++counts[targetName(output.target)];
     for (const auto &output : outputs) {
         if (!AllowsUpdate) return;
-        const QString key = output.alias.isEmpty() ? output.channel : output.alias;
-        if (!values.contains(key)) continue;
-        const QString channel = targetName(output.channel);
+        if (!values.contains(output.key)) continue;
+        const QString channel = targetName(output.target);
         if (counts.value(channel) > 1) {
             warn(channel, tr("duplicate output target"));
             continue;
@@ -7610,7 +7615,7 @@ void CaQtDM_Lib::Callback_ScriptOutputs(const QVariantMap &values)
             continue;
         }
         const QString pv = channel.mid(11);
-        const QVariant value = values.value(key);
+        const QVariant value = values.value(output.key);
         if (!value.isValid()) {
             warn(channel, tr("expected a scalar, a dense numeric array, a Float64Array, or an ArrayBuffer"));
             continue;

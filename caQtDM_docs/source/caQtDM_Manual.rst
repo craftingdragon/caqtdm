@@ -2890,6 +2890,13 @@ has no equivalent in MEDM
    (``inputs[channel].value``) or a literal key with punctuation
    (``inputs["internal://sample"].value``).
 
+   If an output has no alias and its channel contains a panel macro, you can
+   use the configured name directly, for example
+   ``outputs["internal://$(TARGET)"].value = 42``. If ``TARGET`` expands to
+   ``demoResult``, ``outputs["internal://demoResult"].value`` refers to the
+   same output. ``Object.keys(outputs)`` lists the expanded name once. Use an
+   explicit alias if you want the same key in output listings across panels.
+
    To keep state across executions, store it on the JavaScript global object,
    for example with ``globalThis`` where available.
 

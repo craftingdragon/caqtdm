@@ -72,6 +72,13 @@ public:
         QString alias;
     };
 
+    struct OutputBinding
+    {
+        QString key;
+        QString target;
+        QString configuredKey;
+    };
+
     explicit caScript(QWidget *parent = nullptr);
     ~caScript() override;
 
@@ -108,7 +115,8 @@ public:
     void setOutputChannels(const QList<InputChannel> &outputs);
     QStringList outputConfigurationErrors() const;
 
-    void freezeChannelBindings();
+    void freezeChannelBindings(const QStringList &resolvedOutputTargets);
+    QList<OutputBinding> getOutputBindings() const;
     void updateInputSample(int index, const QVariantMap &metadata, const QVariant &value,
                            const QVariant &rawBytes = QVariant());
     void updateNumericInputSample(int index, const QVariantMap &metadata, const QByteArray &bytes);
@@ -167,6 +175,7 @@ private:
     QString m_script;
     QList<InputChannel> m_inputChannels;
     QList<InputChannel> m_outputChannels;
+    QStringList m_resolvedOutputTargets;
     QMap<int, QVariant> m_inputValues;
     QMap<int, QByteArray> m_inputRawBytes;
     QMap<int, QVariantMap> m_inputMetadata;

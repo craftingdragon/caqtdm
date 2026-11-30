@@ -408,8 +408,10 @@ public slots:
         }
         QJSValue scriptOutputs = newDictionary(m_engine);
         QJSValue keys = m_engine->newArray(outputs.size());
+        QJSValue configuredKeys = m_engine->newArray(outputs.size());
         int index = 0;
         for (auto it = outputs.constBegin(); it != outputs.constEnd(); ++it) {
+            configuredKeys.setProperty(index, it.value().toString());
             keys.setProperty(index++, it.key());
             scriptOutputs.setProperty(it.key(), newDictionary(m_engine));
         }
@@ -418,7 +420,7 @@ public slots:
                 + QStringLiteral("\n})"),
             QStringLiteral("caScript"), 0);
         const QJSValue result = function.isCallable()
-            ? m_runScript.call({function, scriptInputs, scriptOutputs, console, types, keys}) : function;
+            ? m_runScript.call({function, scriptInputs, scriptOutputs, console, types, keys, configuredKeys}) : function;
         const bool success = !result.isError() && result.property(QStringLiteral("success")).toBool();
         QString diagnostic;
         if (!success) {
@@ -532,9 +534,17 @@ private:
             "}; })(Object.create, Object.getOwnPropertyDescriptor,"
             "Function.prototype.call.bind(Object.prototype.hasOwnProperty), Number.isFinite)"));
         m_runScript = m_engine->evaluate(QStringLiteral(
-            "(function(create, hasOwn, asString) {"
-            "return function(script, inputs, outputs, console, types, keys) {"
-            "try { script(inputs, outputs, console, types);"
+            "(function(create, hasOwn, asString, defineProperty) {"
+            "return function(script, inputs, outputs, console, types, keys, configuredKeys) {"
+            "try {"
+            "for (let i = 0; i < keys.length; ++i) {"
+            "const key = keys[i]; const configured = configuredKeys[i];"
+            "if (!configured) continue;"
+            "const descriptor = create(null);"
+            "descriptor.get = function() { return outputs[key]; };"
+            "descriptor.set = function(value) { outputs[key] = value; };"
+            "defineProperty(outputs, configured, descriptor); }"
+            "script(inputs, outputs, console, types);"
             "const values = create(null);"
             "for (let i = 0; i < keys.length; ++i) {"
             "const key = keys[i]; const channel = outputs[key];"
@@ -545,7 +555,8 @@ private:
             "if (error != null && typeof error.lineNumber === 'number') line = error.lineNumber;"
             "} catch (ignored) {}"
             "return {success: false, message: message, lineNumber: line}; } }; })"
-            "(Object.create, Function.prototype.call.bind(Object.prototype.hasOwnProperty), String)"));
+            "(Object.create, Function.prototype.call.bind(Object.prototype.hasOwnProperty),"
+            "String, Object.defineProperty)"));
     }
 
     CaScriptConsole *m_console;
@@ -670,8 +681,8 @@ void caScript::executeScript()
         snapshot.insert(input.alias.isEmpty() ? input.channel : input.alias, channel);
     }
     QVariantMap outputs;
-    for (const InputChannel &output : m_outputChannels) {
-        outputs.insert(output.alias.isEmpty() ? output.channel : output.alias, QVariantMap());
+    for (const OutputBinding &output : getOutputBindings()) {
+        outputs.insert(output.key, output.configuredKey);
     }
     m_slowWarningEmitted = false;
     m_lastExecution.start();
@@ -1110,12 +1121,50 @@ QStringList caScript::outputConfigurationErrors() const
     QStringList errors = validateInputChannels(m_outputChannels);
     for (QString &error : errors) error.prepend(tr("Output: "));
     if (!m_outputJsonError.isEmpty()) errors.prepend(m_outputJsonError);
+    if (!errors.isEmpty() || !m_channelBindingsFrozen) return errors;
+
+    const auto bindings = getOutputBindings();
+    QMap<QString, int> owners;
+    for (int i = 0; i < bindings.size(); ++i) {
+        const auto &binding = bindings.at(i);
+        const QString &channel = m_outputChannels.at(i).channel;
+        if (binding.target.isEmpty()) {
+            errors.append(tr("Output channel \"%1\" resolved to an empty target.").arg(channel));
+        }
+        for (const QString &key : {binding.key, binding.configuredKey}) {
+            if (key.isEmpty()) continue;
+            const auto owner = owners.constFind(key);
+            if (owner == owners.constEnd()) {
+                owners.insert(key, i);
+            } else {
+                errors.append(tr("Output key \"%1\" conflicts between row %2 (\"%3\") and row %4 (\"%5\").")
+                                  .arg(key).arg(owner.value() + 1).arg(m_outputChannels.at(owner.value()).channel)
+                                  .arg(i + 1).arg(channel));
+            }
+        }
+    }
     return errors;
 }
 
-void caScript::freezeChannelBindings()
+void caScript::freezeChannelBindings(const QStringList &resolvedOutputTargets)
 {
+    if (!channelBindingsEditable()) return;
+    Q_ASSERT(resolvedOutputTargets.size() == m_outputChannels.size());
+    m_resolvedOutputTargets = resolvedOutputTargets;
     m_channelBindingsFrozen = true;
+}
+
+QList<caScript::OutputBinding> caScript::getOutputBindings() const
+{
+    QList<OutputBinding> bindings;
+    bindings.reserve(m_outputChannels.size());
+    for (int i = 0; i < m_outputChannels.size(); ++i) {
+        const auto &output = m_outputChannels.at(i);
+        const QString target = m_channelBindingsFrozen ? m_resolvedOutputTargets.at(i) : output.channel;
+        const QString key = output.alias.isEmpty() ? target : output.alias;
+        bindings.append({key, target, output.alias.isEmpty() && key != output.channel ? output.channel : QString()});
+    }
+    return bindings;
 }
 
 bool caScript::channelBindingsEditable()

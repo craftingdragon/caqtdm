@@ -652,6 +652,103 @@ void TestCaQtDM_Lib::scriptKeepsInternalOutputBinding()
     QCOMPARE(m_mutexKnobData->GetMutexKnobData(targetIndex).edata.rvalue, 42.0);
 }
 
+void TestCaQtDM_Lib::scriptResolvesOutputMacros()
+{
+    const QString pv = QStringLiteral("scriptMacroResult");
+    auto *target = registerInternalGenSoftPV(m_caQtDM_Lib, m_internalPlugin, m_parentAS, pv, "", "");
+    const knobData *record = m_mutexKnobData->getMutexKnobDataPV(target, pv);
+    QVERIFY(record);
+    QVERIFY(record->edata.connected);
+    caScript script(m_parentAS);
+    script.setDisplayMode(caScript::Status);
+    const QString configured = QStringLiteral("internal://$(TARGET).VAL");
+    script.setOutputChannels({{configured, {}}});
+    const QString originalJson = script.getOutputChannelsJson();
+    m_caQtDM_Lib->HandleWidget(&script, "TARGET=scriptMacroResult", false, false);
+    QSignalSpy finished(&script, &caScript::scriptFinished);
+
+    const QStringList scripts{
+        QStringLiteral("outputs['internal://$(TARGET).VAL'].value = 1;"),
+        QStringLiteral("outputs['internal://scriptMacroResult.VAL'].value = 2;"),
+        QStringLiteral(
+            "const configured = 'internal://$(TARGET).VAL';"
+            "const expanded = 'internal://scriptMacroResult.VAL';"
+            "if (Object.keys(outputs).join(',') !== expanded || outputs[configured] !== outputs[expanded])"
+            "    throw new Error('unexpected output bindings');"
+            "outputs[expanded] = {value: 99};"
+            "if (outputs[configured].value !== 99) throw new Error('replacement not shared');"
+            "outputs[configured] = {value: 3};")
+    };
+    for (int i = 0; i < scripts.size(); ++i) {
+        script.setScript(scripts.at(i));
+        script.executeScript();
+        QTRY_COMPARE(finished.count(), i + 1);
+        QVERIFY(finished.last().first().toBool());
+        QCOMPARE(record->edata.rvalue, double(i + 1));
+        QCOMPARE(script.getDisplayText(), QStringLiteral("Succeeded (1 written)"));
+    }
+    QCOMPARE(script.getOutputChannelsJson(), originalJson);
+
+    caScript aliased(m_parentAS);
+    aliased.setOutputChannels({{configured, QStringLiteral("result")}});
+    aliased.setScript(QStringLiteral(
+        "if (Object.keys(outputs).join(',') !== 'result' || outputs['internal://$(TARGET).VAL'] ||"
+        "    outputs['internal://scriptMacroResult.VAL']) throw new Error('unexpected alias bindings');"
+        "outputs.result.value = 4;"));
+    m_caQtDM_Lib->HandleWidget(&aliased, "TARGET=scriptMacroResult", false, false);
+    QSignalSpy aliasedFinished(&aliased, &caScript::scriptFinished);
+    aliased.executeScript();
+    QTRY_COMPARE(aliasedFinished.count(), 1);
+    QVERIFY(aliasedFinished.first().first().toBool());
+    QCOMPARE(record->edata.rvalue, 4.0);
+}
+
+void TestCaQtDM_Lib::scriptRejectsConflictingMacroOutputs()
+{
+    const QString pv = QStringLiteral("scriptMacroConflict");
+    auto *target = registerInternalGenSoftPV(m_caQtDM_Lib, m_internalPlugin, m_parentAS, pv, "", "");
+    auto *other = registerInternalGenSoftPV(m_caQtDM_Lib, m_internalPlugin, m_parentAS,
+                                          QStringLiteral("scriptMacroOther"), "", "");
+    const knobData *record = m_mutexKnobData->getMutexKnobDataPV(target, pv);
+    const knobData *otherRecord = m_mutexKnobData->getMutexKnobDataPV(other, QStringLiteral("scriptMacroOther"));
+    QVERIFY(record);
+    QVERIFY(otherRecord);
+    const QString configured = QStringLiteral("internal://$(TARGET)");
+    const QString expanded = QStringLiteral("internal://scriptMacroConflict");
+    caScript conflict(m_parentAS);
+    conflict.setOutputChannels({{configured, {}}, {QStringLiteral("internal://scriptMacroOther"), expanded}});
+    conflict.setTriggerMode(caScript::Periodic);
+    conflict.setScript(QStringLiteral("outputs['internal://scriptMacroConflict'].value = 42;"));
+    QSignalSpy errors(&conflict, &caScript::scriptError);
+    QSignalSpy finished(&conflict, &caScript::scriptFinished);
+    m_caQtDM_Lib->HandleWidget(&conflict, "TARGET=scriptMacroConflict", false, false);
+    QCOMPARE(errors.count(), 1);
+    const QString diagnostic = errors.first().first().toString();
+    QVERIFY(diagnostic.contains(expanded));
+    QVERIFY(diagnostic.contains(configured));
+    QVERIFY(diagnostic.contains(QStringLiteral("internal://scriptMacroOther")));
+    QVERIFY(conflict.property("MonitorList").isValid());
+    conflict.executeScript();
+    QTRY_COMPARE(finished.count(), 1);
+    QVERIFY(!finished.first().first().toBool());
+    QCOMPARE(record->edata.rvalue, 0.0);
+    QCOMPARE(otherRecord->edata.rvalue, 0.0);
+
+    caScript duplicate(m_parentAS);
+    duplicate.setDisplayMode(caScript::Status);
+    duplicate.setOutputChannels({{configured, QStringLiteral("first")},
+                                 {expanded + QStringLiteral(".VAL"), QStringLiteral("second")}});
+    duplicate.setScript(QStringLiteral("outputs.first.value = 1; outputs.second.value = 2;"));
+    m_caQtDM_Lib->HandleWidget(&duplicate, "TARGET=scriptMacroConflict", false, false);
+    QSignalSpy duplicateFinished(&duplicate, &caScript::scriptFinished);
+    duplicate.executeScript();
+    QTRY_COMPARE(duplicateFinished.count(), 1);
+    QVERIFY(duplicateFinished.first().first().toBool());
+    QVERIFY(duplicate.getDisplayText().startsWith(QStringLiteral("Writes rejected (2)")));
+    QVERIFY(duplicate.getDisplayText().contains(QStringLiteral("duplicate output target")));
+    QCOMPARE(record->edata.rvalue, 0.0);
+}
+
 void TestCaQtDM_Lib::scriptInvalidWaveformClearsReadiness()
 {
     genSoftPV source(m_parentAS);
