@@ -761,15 +761,20 @@ void TestCaQtDM_Lib::scriptSkipsInvalidOutputs()
     script.setScript(QStringLiteral("outputs.good.value = 42; outputs.bad.value = %1;").arg(badValue)
         + (duplicate ? QStringLiteral("outputs.again.value = 100;") : QString()));
     m_caQtDM_Lib->HandleWidget(&script, "", false, false);
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("caScript .*Skipped 1 trigger while busy"));
     QTest::ignoreMessage(QtWarningMsg, QRegularExpression("caScript .*output .* ignored: .*"));
     if (duplicate) QTest::ignoreMessage(QtWarningMsg, QRegularExpression("caScript .*output .* ignored: .*"));
     QSignalSpy finished(&script, &caScript::scriptFinished);
+    script.executeScript();
     script.executeScript();
     QTRY_COMPARE(finished.count(), 1);
     QVERIFY(finished.first().first().toBool());
     const QString status = QStringLiteral("Partial write (1 written, %1 rejected)\n%2 (%3)")
         .arg(duplicate ? 2 : 1).arg(badChannel, reason);
     QCOMPARE(script.getDisplayText(), status);
+    script.setDisplayMode(caScript::Diagnostics);
+    QVERIFY(script.getDisplayText().contains(reason));
+    script.setDisplayMode(caScript::Status);
     QCOMPARE(m_mutexKnobData->getMutexKnobDataPV(good, QStringLiteral("scriptGoodOutput"))->edata.rvalue, 42.0);
     QCOMPARE(m_mutexKnobData->getMutexKnobDataPV(bad, QStringLiteral("duplicate"))->edata.rvalue, 0.0);
     QCOMPARE(m_mutexKnobData->GetMutexKnobDataIndex(), nextIndex);

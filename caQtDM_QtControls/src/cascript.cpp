@@ -594,14 +594,16 @@ void caScript::executeScript()
 {
     if (m_executionDisabled) return;
     if (m_running) {
-        reportDiagnostic(QtWarningMsg, tr("Trigger ignored: script is already running."));
+        ++m_skippedTriggers;
         return;
     }
+    m_skippedTriggers = 0;
     const QStringList errors = inputConfigurationErrors() + outputConfigurationErrors()
                                + triggerConfigurationErrors();
     if (!errors.isEmpty()) {
         m_running = true;
         QTimer::singleShot(0, this, [this, errors]() {
+            reportSkippedTriggers();
             reportConfigurationErrors(errors);
             m_running = false;
             emit scriptFinished(false);
@@ -609,14 +611,14 @@ void caScript::executeScript()
         return;
     }
 
-    if (m_executionMode == DataDriven) {
-        for (int i = 0; i < m_inputChannels.size(); ++i) {
-            if (!m_readyInputs.contains(i)) {
-                setStatusText(tr("Waiting for inputs"));
-                return;
-            }
-        }
+    if (m_configurationFailed) {
+        m_configurationFailed = false;
+        setStatusText(tr("Idle"));
     }
+    m_readinessActive = true;
+    refreshInputWaitText();
+    if (m_executionMode == DataDriven && m_readyInputs.size() != m_inputChannels.size()) return;
+
     m_running = true;
     setStatusText(tr("Running"));
 
@@ -632,6 +634,7 @@ void caScript::executeScript()
                                                               const QString &diagnostic,
                                                               bool timedOut, bool slow) {
             m_warningTimer->stop();
+            reportSkippedTriggers();
             if (slow && !m_slowWarningEmitted)
                 reportDiagnostic(QtWarningMsg, tr("Script execution exceeded 100 ms."));
             if (timedOut) {
@@ -682,17 +685,20 @@ void caScript::updateInputSample(int index, const QVariantMap &metadata, const Q
                                  const QVariant &rawBytes)
 {
     if (index < 0 || index >= m_inputChannels.size()) return;
-    updateInputMetadata(index, metadata);
-    if (!metadata.value(QStringLiteral("connected")).toBool()) return;
+    const auto key = QStringLiteral("connected");
+    const bool connectionChanged = m_inputMetadata.value(index).value(key) != metadata.value(key);
+    m_inputMetadata.insert(index, metadata);
+    if (!metadata.value(key).toBool()) {
+        updateInputReadiness(index, false, connectionChanged);
+        return;
+    }
 
     if (rawBytes.isValid()) m_inputRawBytes.insert(index, rawBytes.toByteArray());
     else m_inputRawBytes.remove(index);
-    if (value.isValid()) {
-        updateInputValue(index, value);
-    } else {
-        m_inputValues.remove(index);
-        m_readyInputs.remove(index);
-    }
+    if (value.isValid()) m_inputValues.insert(index, value);
+    else m_inputValues.remove(index);
+    updateInputReadiness(index, value.isValid(), connectionChanged);
+    if (value.isValid()) emit inputValueUpdated(index);
 }
 
 void caScript::updateNumericInputSample(int index, const QVariantMap &metadata, const QByteArray &bytes)
@@ -713,11 +719,8 @@ void caScript::updateInputValue(int index, const QVariant &value)
 {
     if (index >= 0 && index < m_inputChannels.size()) {
         m_inputValues.insert(index, value);
-        if (value.isValid() && m_inputMetadata.value(index).value(QStringLiteral("connected")).toBool()) {
-            m_readyInputs.insert(index);
-        } else {
-            m_readyInputs.remove(index);
-        }
+        updateInputReadiness(index,
+                             value.isValid() && m_inputMetadata.value(index).value(QStringLiteral("connected")).toBool());
         emit inputValueUpdated(index);
     }
 }
@@ -732,11 +735,50 @@ void caScript::updateInputRawBytes(int index, const QByteArray &bytes)
 void caScript::updateInputMetadata(int index, const QVariantMap &metadata)
 {
     if (index >= 0 && index < m_inputChannels.size()) {
+        const auto key = QStringLiteral("connected");
+        const bool connectionChanged = m_inputMetadata.value(index).value(key) != metadata.value(key);
         m_inputMetadata.insert(index, metadata);
-        if (!metadata.value(QStringLiteral("connected")).toBool()) {
-            m_readyInputs.remove(index);
+        updateInputReadiness(index, metadata.value(key).toBool() && m_readyInputs.contains(index), connectionChanged);
+    }
+}
+
+void caScript::updateInputReadiness(int index, bool ready, bool connectionChanged)
+{
+    const bool wasReady = m_readyInputs.contains(index);
+    if (ready) m_readyInputs.insert(index);
+    else m_readyInputs.remove(index);
+    if (wasReady != ready || connectionChanged) refreshInputWaitText();
+}
+
+void caScript::refreshInputWaitText()
+{
+    QString text;
+    const int waiting = m_inputChannels.size() - m_readyInputs.size();
+    if (m_readinessActive && m_executionMode == DataDriven && waiting > 0) {
+        for (int i = 0; i < m_inputChannels.size(); ++i) {
+            if (m_readyInputs.contains(i)) continue;
+            const InputChannel &input = m_inputChannels.at(i);
+            const QString name = input.alias.isEmpty() ? input.channel : input.alias;
+            const QVariant connected = m_inputMetadata.value(i).value(QStringLiteral("connected"));
+            text = connected.isValid() && !connected.toBool()
+                ? tr("Disconnected: %1").arg(name)
+                : tr("Waiting for sample: %1").arg(name);
+            if (waiting > 1) text = tr("%1 (+%2 more)").arg(text, QString::number(waiting - 1));
+            break;
         }
     }
+    if (text != m_inputWaitText) {
+        m_inputWaitText = text;
+        if (m_displayMode == Status) update();
+    }
+}
+
+void caScript::reportSkippedTriggers()
+{
+    const int skipped = m_skippedTriggers;
+    m_skippedTriggers = 0;
+    if (skipped == 1) reportDiagnostic(QtWarningMsg, tr("Skipped 1 trigger while busy."));
+    else if (skipped > 1) reportDiagnostic(QtWarningMsg, tr("Skipped %1 triggers while busy.").arg(skipped));
 }
 
 caScript::DisplayMode caScript::getDisplayMode() const
@@ -754,7 +796,9 @@ QString caScript::getDisplayText() const
 {
     switch (m_displayMode) {
     case LastOutput: return m_lastOutputText;
-    case Status: return m_statusText;
+    case Status:
+        return !m_running && !m_executionDisabled && !m_configurationFailed && !m_inputWaitText.isEmpty()
+            ? m_inputWaitText : m_statusText;
     case Diagnostics: return m_diagnosticText;
     case Hidden: return {};
     }
@@ -807,6 +851,7 @@ void caScript::reportDiagnostic(QtMsgType level, const QString &message)
 
 void caScript::reportConfigurationErrors(const QStringList &errors)
 {
+    m_configurationFailed = true;
     setStatusText(tr("Failed"));
     for (const QString &error : errors) reportDiagnostic(QtCriticalMsg, error);
 }
@@ -832,6 +877,8 @@ void caScript::paintEvent(QPaintEvent *event)
 void caScript::startTriggers()
 {
     m_triggersStarted = true;
+    m_readinessActive = true;
+    refreshInputWaitText();
     refreshTriggers();
 }
 
@@ -843,8 +890,12 @@ void caScript::refreshTriggers()
     const QStringList errors = triggerConfigurationErrors();
     if (!errors.isEmpty()) {
         reportConfigurationErrors(errors);
-    } else if (m_triggerMode == Periodic) {
-        m_triggerTimer->start(m_triggerInterval);
+    } else {
+        if (m_configurationFailed && inputConfigurationErrors().isEmpty() && outputConfigurationErrors().isEmpty()) {
+            m_configurationFailed = false;
+            setStatusText(tr("Idle"));
+        }
+        if (m_triggerMode == Periodic) m_triggerTimer->start(m_triggerInterval);
     }
 }
 
@@ -924,6 +975,7 @@ caScript::ExecutionMode caScript::getExecutionMode() const
 void caScript::setExecutionMode(ExecutionMode mode)
 {
     m_executionMode = mode;
+    refreshInputWaitText();
 }
 
 QString caScript::getScript() const
@@ -993,6 +1045,7 @@ void caScript::setInputChannels(const QList<InputChannel> &inputs)
     m_inputRawBytes.clear();
     m_inputMetadata.clear();
     m_inputJsonError.clear();
+    refreshInputWaitText();
     refreshTriggers();
 }
 

@@ -140,6 +140,9 @@ private:
     QString m_statusText = tr("Idle");
     QString m_diagnosticText;
     void setStatusText(const QString &text);
+    void updateInputReadiness(int index, bool ready, bool connectionChanged = false);
+    void refreshInputWaitText();
+    void reportSkippedTriggers();
     void handleInputTrigger(int index);
     void refreshTriggers();
     bool channelBindingsEditable();
@@ -148,6 +151,10 @@ private:
     QString m_triggerInput;
     int m_triggerInterval = 100;
     bool m_triggersStarted = false;
+    bool m_readinessActive = false;
+    bool m_configurationFailed = false;
+    QString m_inputWaitText;
+    int m_skippedTriggers = 0;
     bool m_channelBindingsFrozen = false;
     QTimer *m_triggerTimer;
     QTimer *m_warningTimer;

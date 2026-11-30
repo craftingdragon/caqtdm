@@ -2868,7 +2868,11 @@ has no equivalent in MEDM
       - ``LastOutput`` shows the most recent successful output write.
         Waveform writes show the sample count.
       - ``Status`` shows whether the script is idle, waiting for inputs, running,
-        succeeded, failed, timed out, or disabled. After a run with output
+        succeeded, failed, timed out, or disabled. While waiting in
+        ``DataDriven`` mode, it names the first blocking input by alias or PV
+        and shows whether it is disconnected or awaiting a valid sample.
+        The display updates as input readiness changes, even without a trigger.
+        After a run with output
         assignments, it shows how many writes succeeded or were rejected.
         When a write is rejected, it shows the first affected channel and reason.
       - ``Diagnostics`` shows the latest info, warning, or error, including
@@ -2968,8 +2972,9 @@ has no equivalent in MEDM
       Reports informational console messages.
 
    ``scriptWarning(const QString &message)``
-      Reports console warnings, dropped triggers during an active run, and
-      executions exceeding 100 ms.
+      Reports console warnings and executions exceeding 100 ms. When triggers
+      are skipped because caScript is busy, it reports their count once after
+      the active run. Skipped triggers are dropped.
 
    ``scriptError(const QString &message)``
       Reports console errors and runtime diagnostics. At one second the worker

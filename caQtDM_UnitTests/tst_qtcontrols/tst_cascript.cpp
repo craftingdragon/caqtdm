@@ -993,40 +993,46 @@ void TestCaScript::executionModesRespectConnectionFreshness()
     QVERIFY(widget.setProperty("executionMode", caScript::DataDriven));
     const QMetaProperty property = widget.metaObject()->property(widget.metaObject()->indexOfProperty("executionMode"));
     QVERIFY(property.isEnumType());
-    widget.setInputChannels({{"first", "a"}, {"second", "b"}});
-    widget.setScript("if (inputs.a.value !== 1 || inputs.b.value !== 2) throw 'bad snapshot';");
+    widget.setInputChannels({{"first", "a"}, {"second", ""}});
+    widget.setScript("if (inputs.a.value !== 1 || inputs.second.value !== 2) throw 'bad snapshot';");
     QSignalSpy finished(&widget, &caScript::scriptFinished);
+    widget.startTriggers();
+    QCOMPARE(widget.getDisplayText(), QStringLiteral("Waiting for sample: a (+1 more)"));
     widget.executeScript();
     QVERIFY(finished.isEmpty());
-    QCOMPARE(widget.getDisplayText(), QStringLiteral("Waiting for inputs"));
     const QVariantMap connected = {{"connected", true}};
-    widget.updateInputMetadata(0, connected);
-    widget.updateInputValue(0, 1);
+    const QVariantMap disconnected = {{"connected", false}};
+    widget.updateInputSample(0, connected, 1);
+    QCOMPARE(widget.getDisplayText(), QStringLiteral("Waiting for sample: second"));
     widget.updateInputMetadata(1, connected);
     widget.executeScript();
     QVERIFY(finished.isEmpty());
-    widget.updateInputValue(1, 2);
+    widget.updateInputSample(1, connected, 2);
+    QCOMPARE(widget.getDisplayText(), QStringLiteral("Idle"));
+
     widget.executeScript();
+    QCOMPARE(widget.getDisplayText(), QStringLiteral("Running"));
+    widget.updateInputMetadata(1, disconnected);
     QCOMPARE(widget.getDisplayText(), QStringLiteral("Running"));
     QTRY_COMPARE(finished.count(), 1);
     QVERIFY(finished.last().first().toBool());
-    QCOMPARE(widget.getDisplayText(), QStringLiteral("Succeeded"));
-    widget.updateInputValue(0, 1);
-    widget.executeScript();
-    QTRY_COMPARE(finished.count(), 2);
-    widget.updateInputMetadata(1, {{"connected", false}});
-    widget.executeScript();
-    QCOMPARE(finished.count(), 2);
+    QCOMPARE(widget.getDisplayText(), QStringLiteral("Disconnected: second"));
     widget.updateInputMetadata(1, connected);
+    QCOMPARE(widget.getDisplayText(), QStringLiteral("Waiting for sample: second"));
     widget.executeScript();
-    QCOMPARE(finished.count(), 2);
-    widget.updateInputValue(1, 2);
-    widget.executeScript();
-    QTRY_COMPARE(finished.count(), 3);
-    QVERIFY(finished.last().first().toBool());
+    QCOMPARE(finished.count(), 1);
+    widget.updateInputSample(1, connected, 2);
+    QCOMPARE(widget.getDisplayText(), QStringLiteral("Succeeded"));
+    QCOMPARE(finished.count(), 1); // Readiness feedback never runs the script.
+
+    widget.updateInputSample(0, connected, QVariant());
+    QCOMPARE(widget.getDisplayText(), QStringLiteral("Waiting for sample: a"));
+    widget.setExecutionMode(caScript::Constant);
+    QCOMPARE(widget.getDisplayText(), QStringLiteral("Succeeded"));
+    widget.setExecutionMode(caScript::DataDriven);
+    QCOMPARE(widget.getDisplayText(), QStringLiteral("Waiting for sample: a"));
     widget.setInputChannels(widget.getInputChannels());
-    widget.executeScript();
-    QCOMPARE(finished.count(), 3);
+    QCOMPARE(widget.getDisplayText(), QStringLiteral("Waiting for sample: a (+1 more)"));
 }
 
 void TestCaScript::constantModeAllowsMissingInputs()
@@ -1093,6 +1099,19 @@ void TestCaScript::monitorTriggerPolicies()
         QTRY_COMPARE(finished.count(), expected);
     }
     QCOMPARE(outputs.last().first().toMap().value("result").toDouble(), trigger == 3 ? 31.0 : 30.0);
+    if (trigger == caScript::SelectedInput) {
+        widget.setDisplayMode(caScript::Status);
+        widget.updateInputMetadata(0, {{"connected", false}});
+        QCOMPARE(widget.getDisplayText(), QStringLiteral("Disconnected: a"));
+        widget.updateInputValue(1, 21);
+        QCOMPARE(finished.count(), expected);
+        widget.updateInputSample(0, {{"connected", true}}, 12);
+        QCOMPARE(widget.getDisplayText(), QStringLiteral("Succeeded"));
+        QTest::qWait(60);
+        QCOMPARE(finished.count(), expected);
+        widget.updateInputValue(1, 22);
+        QTRY_COMPARE(finished.count(), expected + 1);
+    }
 }
 
 void TestCaScript::periodicTriggerRespectsMode_data()
@@ -1137,7 +1156,7 @@ void TestCaScript::busyMonitorTriggersAreWarnedAndNotQueued()
     QVERIFY(widget.setProperty("triggerMode", 1));
     widget.setInputChannels({{"source", "a"}});
     widget.setOutputChannels({{"target", "result"}});
-    widget.setScript("var until = Date.now() + 100; while (Date.now() < until) {} outputs.result.value = inputs.a.value;");
+    widget.setScript("outputs.result.value = inputs.a.value;");
     QSignalSpy finished(&widget, &caScript::scriptFinished);
     QSignalSpy outputs(&widget, &caScript::outputValuesReady);
     QSignalSpy warnings(&widget, SIGNAL(scriptWarning(QString)));
@@ -1145,14 +1164,18 @@ void TestCaScript::busyMonitorTriggersAreWarnedAndNotQueued()
     QVERIFY(QMetaObject::invokeMethod(&widget, "startTriggers", Qt::DirectConnection));
     widget.updateInputValue(0, 10);
     widget.updateInputValue(0, 20);
-    QCOMPARE(warnings.count(), 1);
-    QVERIFY(warnings.first().first().toString().contains("running"));
+    widget.updateInputValue(0, 21);
+    widget.executeScript();
+    QVERIFY(warnings.isEmpty());
     QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(warnings.count(), 1);
+    QCOMPARE(warnings.first().first().toString(), QStringLiteral("Skipped 3 triggers while busy."));
     QCOMPARE(outputs.last().first().toMap().value("result").toDouble(), 10.0);
     QTest::qWait(150);
     QCOMPARE(finished.count(), 1);
     widget.updateInputValue(0, 30);
     QTRY_COMPARE(finished.count(), 2);
+    QCOMPARE(warnings.count(), 1);
     QCOMPARE(outputs.last().first().toMap().value("result").toDouble(), 30.0);
 }
 
@@ -1170,10 +1193,14 @@ void TestCaScript::timeoutsDiscardOutputsAndDisableAfterFiveConsecutiveRuns()
     // Four timeouts must still allow a successful run, which resets the streak.
     for (int i = 1; i <= 4; ++i) {
         widget.executeScript();
+        if (i == 1) widget.executeScript();
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), i, 2500);
         QVERIFY(!finished.last().first().toBool());
         QVERIFY(outputs.isEmpty());
         QCOMPARE(widget.getDisplayText(), QStringLiteral("Timed out"));
+        widget.setDisplayMode(caScript::Diagnostics);
+        QVERIFY(widget.getDisplayText().contains(QStringLiteral("interrupted")));
+        widget.setDisplayMode(caScript::Status);
     }
     widget.setScript("outputs.result.value = 7;");
     widget.executeScript();
@@ -1188,7 +1215,8 @@ void TestCaScript::timeoutsDiscardOutputsAndDisableAfterFiveConsecutiveRuns()
         QVERIFY(!finished.last().first().toBool());
         QCOMPARE(outputs.count(), 1);
     }
-    QCOMPARE(warnings.count(), 9);
+    QCOMPARE(warnings.count(), 10);
+    QVERIFY(warnings.contains({QStringLiteral("Skipped 1 trigger while busy.")}));
     QVERIFY(errors.isValid());
     QCOMPARE(errors.count(), 10); // Nine timeouts and a distinct disabled message.
     QVERIFY(errors.last().first().toString().contains("5 consecutive timeouts"));
