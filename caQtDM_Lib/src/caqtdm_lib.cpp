@@ -7577,7 +7577,7 @@ void CaQtDM_Lib::Callback_TextEntryChanged(const QString& text)
 /**
  * caAlarmTree asks for a write ($SEVRPV, $ACKPV, $HEARTBEATPV, $FORCEPV, config pv); all of them are monitored by the tree
  */
-void CaQtDM_Lib::Callback_ScriptOutputs(const QVariantMap &values)
+void CaQtDM_Lib::Callback_ScriptOutputs(const QVariantMap &values, const QVariantMap &rejections)
 {
     caScript *widget = qobject_cast<caScript *>(sender());
     if (!widget || !AllowsUpdate) return;
@@ -7585,8 +7585,9 @@ void CaQtDM_Lib::Callback_ScriptOutputs(const QVariantMap &values)
     int rejected = 0;
     QString firstRejection;
     const auto warn = [widget, &rejected, &firstRejection](const QString &channel, const QString &reason) {
-        if (++rejected == 1) firstRejection = tr("%1 (%2)").arg(channel, reason);
-        widget->reportDiagnostic(QtWarningMsg, tr("output %1 ignored: %2").arg(channel, reason));
+        if (++rejected == 1) firstRejection = channel.isEmpty() ? reason : tr("%1 (%2)").arg(channel, reason);
+        widget->reportDiagnostic(QtWarningMsg, channel.isEmpty() ? reason
+                                                                : tr("output %1 ignored: %2").arg(channel, reason));
     };
     const auto recordWrite = [widget, &written](const QString &channel, const QVariant &value) {
         ++written;
@@ -7617,7 +7618,7 @@ void CaQtDM_Lib::Callback_ScriptOutputs(const QVariantMap &values)
         const QString pv = channel.mid(11);
         const QVariant value = values.value(output.key);
         if (!value.isValid()) {
-            warn(channel, tr("expected a scalar, a dense numeric array, a Float64Array, or an ArrayBuffer"));
+            warn(channel, rejections.value(output.key).toString());
             continue;
         }
         const bool byteWaveform = value.userType() == QMetaType::QByteArray;
@@ -7641,7 +7642,7 @@ void CaQtDM_Lib::Callback_ScriptOutputs(const QVariantMap &values)
                 if (target.edata.fieldtype != caCHAR) {
                     warn(channel, tr("ArrayBuffer requires an internal Char waveform"));
                 } else if (bytes.size() > target.edata.nelm) {
-                    warn(channel, tr("waveform exceeds target NELM"));
+                    warn(channel, tr("waveform length %1 exceeds target NELM %2").arg(bytes.size()).arg(target.edata.nelm));
                 } else if (!plugin || !plugin->pvSetWave(&target, nullptr, nullptr, nullptr, nullptr,
                                                          bytes.data(), static_cast<int>(bytes.size()),
                                                          object.data(), error)) {
@@ -7654,7 +7655,7 @@ void CaQtDM_Lib::Callback_ScriptOutputs(const QVariantMap &values)
 
             auto samples = value.value<QVector<double>>();
             if (samples.size() > target.edata.nelm) {
-                warn(channel, tr("waveform exceeds target NELM"));
+                warn(channel, tr("waveform length %1 exceeds target NELM %2").arg(samples.size()).arg(target.edata.nelm));
                 continue;
             }
             double minimum, maximum;
@@ -7669,16 +7670,17 @@ void CaQtDM_Lib::Callback_ScriptOutputs(const QVariantMap &values)
                 continue;
             }
             const bool integer = target.edata.fieldtype != caDOUBLE && target.edata.fieldtype != caFLOAT;
-            bool valid = true;
-            for (double &sample : samples) {
+            int invalidIndex = -1;
+            for (int i = 0; i < samples.size(); ++i) {
+                double &sample = samples[i];
                 if (integer) sample = round(sample);
                 if (!qIsFinite(sample) || sample < minimum || sample > maximum) {
-                    valid = false;
+                    invalidIndex = i;
                     break;
                 }
             }
-            if (!valid) {
-                warn(channel, tr("waveform sample exceeds the target range"));
+            if (invalidIndex >= 0) {
+                warn(channel, tr("waveform sample at index %1 exceeds the target range").arg(invalidIndex));
                 continue;
             }
             if (!plugin || !plugin->pvSetWave(&target, nullptr, samples.data(), nullptr, nullptr,
@@ -7759,6 +7761,9 @@ void CaQtDM_Lib::Callback_ScriptOutputs(const QVariantMap &values)
                 : QVariant(target.edata.fieldtype == caFLOAT ? double(float(realValue)) : realValue);
             recordWrite(channel, writtenValue);
         }
+    }
+    for (auto it = rejections.constBegin(); it != rejections.constEnd() && AllowsUpdate; ++it) {
+        if (!values.contains(it.key())) warn({}, it.value().toString());
     }
     if (written > 0 || rejected > 0) widget->updateWriteOutcome(written, rejected, firstRejection);
 }

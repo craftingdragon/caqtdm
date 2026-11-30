@@ -73,6 +73,7 @@ private slots:
     void scriptWritesExistingScalar_data();
     void scriptWritesExistingScalar();
     void scriptKeepsInternalOutputBinding();
+    void scriptReportsUnknownOutputKeys();
     void scriptResolvesOutputMacros();
     void scriptRejectsConflictingMacroOutputs();
     void cameraClickWritesNormalizedImageCoordinates();

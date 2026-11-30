@@ -2948,6 +2948,12 @@ has no equivalent in MEDM
       Invalid or duplicate targets and rejected values are reported in the
       message window.
 
+      An assignment such as ``outputs.misspelled = {value: 17}`` reports an
+      unknown output key when ``misspelled`` is absent from the output channel
+      list. A waveform such as ``outputs.image.value = [0, NaN]`` reports a
+      non-finite sample at index 1. Sample indices start at zero. Other valid
+      assignments in the same run can still write.
+
    ``console.log()``, ``console.warn()``, ``console.error()``
       Send informational, warning, and error messages to the caQtDM log and
       message window. The widget forwards up to 100 console messages per run.

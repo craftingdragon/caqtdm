@@ -59,7 +59,8 @@ constexpr int maxWaveformBytes = 4 * 1024 * 1024;
 constexpr auto warningAfter = std::chrono::milliseconds(100);
 constexpr auto timeoutAfter = std::chrono::milliseconds(1000);
 
-QVariant unpackNumericOutput(const QJSValue &buffer, QJSEngine *engine, ScriptClock::time_point deadline)
+QVariant unpackNumericOutput(const QJSValue &buffer, QJSEngine *engine, ScriptClock::time_point deadline,
+                             int &nonFiniteIndex)
 {
     static_assert(sizeof(double) == 8, "Float64Array requires 64-bit doubles");
     const QVariant storage = buffer.toVariant();
@@ -71,7 +72,10 @@ QVariant unpackNumericOutput(const QJSValue &buffer, QJSEngine *engine, ScriptCl
     std::memcpy(samples.data(), bytes.constData(), bytes.size());
     for (int i = 0; i < samples.size(); ++i) {
         if ((i % 256) == 0 && (engine->isInterrupted() || ScriptClock::now() >= deadline)) return {};
-        if (!qIsFinite(samples.at(i))) return {};
+        if (!qIsFinite(samples.at(i))) {
+            nonFiniteIndex = i;
+            return {};
+        }
     }
     return QVariant::fromValue(samples);
 }
@@ -301,6 +305,11 @@ class CaScriptWorker : public QObject
     Q_OBJECT
 
 public:
+    enum class WaveformError {
+        Empty = 1, TooLong, MissingSample, AccessorSample, NonNumericSample, NonFiniteSample
+    };
+    Q_ENUM(WaveformError)
+
     CaScriptWorker() : m_console(new CaScriptConsole(this))
     {
         connect(m_console, &CaScriptConsole::message, this, &CaScriptWorker::message);
@@ -337,7 +346,8 @@ public slots:
         auto &watchdog = CaScriptWatchdog::instance();
         watchdog.arm(deadline, m_engine);
         const auto complete = [this, &watchdog, started, deadline](bool success, const QVariantMap &values,
-                                                                  const QString &diagnostic) {
+                                                                  const QString &diagnostic,
+                                                                  const QVariantMap &rejections = {}) {
             const auto completed = ScriptClock::now();
             watchdog.disarm(deadline, m_engine);
             {
@@ -345,7 +355,8 @@ public slots:
                 m_active = false;
             }
             const bool timedOut = completed >= deadline;
-            emit finished(success && !timedOut, timedOut ? QVariantMap() : values, diagnostic,
+            emit finished(success && !timedOut, timedOut ? QVariantMap() : values,
+                          timedOut ? QVariantMap() : rejections, diagnostic,
                           timedOut, completed - started >= warningAfter);
         };
         if (!m_runScript.isCallable()) initializeBindings();
@@ -430,56 +441,109 @@ public slots:
             if (line > 0) diagnostic = tr("%1 (line %2)").arg(diagnostic).arg(line);
         }
         QVariantMap values;
+        QVariantMap rejections;
         if (success) {
             const QJSValue scriptValues = result.property(QStringLiteral("values"));
+            const QJSValue unknown = result.property(QStringLiteral("unknown"));
+            const int unknownCount = unknown.property(QStringLiteral("length")).toInt();
+            for (int i = 0; i < unknownCount && ScriptClock::now() < deadline; ++i) {
+                const QString key = unknown.property(static_cast<quint32>(i)).toString();
+                rejections.insert(key, tr("Unknown output key \"%1\"").arg(key));
+            }
             for (auto it = outputs.constBegin(); it != outputs.constEnd() && ScriptClock::now() < deadline; ++it) {
                 if (!scriptValues.hasOwnProperty(it.key())) continue;
                 const QJSValue output = scriptValues.property(it.key());
                 const bool scalar = output.isBool() || output.isNumber() || output.isString();
                 QVariant value;
+                QString reason;
                 if (scalar) {
                     value = output.toVariant();
                 } else if (output.isArray()) {
-                    const QJSValue snapshot = m_waveformSnapshot.call({output, QJSValue(maxWaveformSamples)});
-                    if (snapshot.isObject() && !snapshot.isError()) {
+                    const QJSValue snapshot = m_waveformSnapshot.call(
+                        {output, QJSValue(maxWaveformSamples), m_waveformErrors});
+                    if (snapshot.isObject() && !snapshot.isError() && !snapshot.hasOwnProperty(QStringLiteral("error"))) {
                         const int count = snapshot.property(QStringLiteral("length")).toInt();
                         QVector<double> samples;
                         samples.reserve(count);
                         for (int i = 0; i < count && ScriptClock::now() < deadline; ++i)
                             samples.append(snapshot.property(static_cast<quint32>(i)).toNumber());
                         if (samples.size() == count) value = QVariant::fromValue(samples);
+                    } else if (snapshot.isObject() && !snapshot.isError()) {
+                        reason = waveformErrorMessage(static_cast<WaveformError>(
+                            snapshot.property(QStringLiteral("error")).toInt()),
+                            snapshot.property(QStringLiteral("index")).toInt());
                     }
                 } else if (output.isObject()) {
-                    const int size = m_bufferSize.call({output, QJSValue(maxWaveformBytes)}).toInt();
-                    if (size > 0) {
+                    const QJSValue byteLength = m_bufferSize.call({output});
+                    const double size = byteLength.isNumber() ? byteLength.toNumber() : -1;
+                    if (size == 0) {
+                        reason = tr("ArrayBuffer is empty");
+                    } else if (size > maxWaveformBytes) {
+                        reason = tr("ArrayBuffer exceeds the %1-byte limit").arg(maxWaveformBytes);
+                    } else if (size > 0) {
                         const QVariant buffer = output.toVariant();
                         if (buffer.userType() == QMetaType::QByteArray) {
                             const QByteArray bytes = buffer.toByteArray();
                             // Qt 5 can share the JavaScript backing store with the QVariant.
                             if (bytes.size() == size)
-                                value = QByteArray(bytes.constData(), size);
+                                value = QByteArray(bytes.constData(), bytes.size());
                         }
                     } else {
-                        const QJSValue numeric = m_float64Snapshot.call({output, QJSValue(maxWaveformSamples)});
-                        if (numeric.isObject() && !numeric.isError())
-                            value = unpackNumericOutput(numeric, m_engine, deadline);
+                        const QJSValue numeric = m_float64Snapshot.call(
+                            {output, QJSValue(maxWaveformSamples), m_waveformErrors});
+                        if (numeric.isObject() && !numeric.isError()) {
+                            int nonFiniteIndex = -1;
+                            value = unpackNumericOutput(numeric, m_engine, deadline, nonFiniteIndex);
+                            if (nonFiniteIndex >= 0)
+                                reason = waveformErrorMessage(WaveformError::NonFiniteSample, nonFiniteIndex);
+                        } else if (numeric.isNumber()) {
+                            reason = waveformErrorMessage(static_cast<WaveformError>(numeric.toInt()));
+                        }
                     }
+                }
+                if (!value.isValid()) {
+                    if (reason.isEmpty())
+                        reason = tr("unsupported output value type, expected a scalar, numeric array, Float64Array, or ArrayBuffer");
+                    rejections.insert(it.key(), reason);
                 }
                 values.insert(it.key(), value);
             }
         }
-        complete(success, values, diagnostic);
+        complete(success, values, diagnostic, rejections);
     }
 
 signals:
-    void finished(bool success, const QVariantMap &values, const QString &diagnostic,
+    void finished(bool success, const QVariantMap &values, const QVariantMap &rejections, const QString &diagnostic,
                   bool timedOut, bool slow);
     void message(int level, const QString &text);
 
 private:
+    static QString waveformErrorMessage(WaveformError error, int sample = -1)
+    {
+        switch (error) {
+        case WaveformError::Empty:
+            return tr("waveform is empty");
+        case WaveformError::TooLong:
+            return tr("waveform exceeds the %1-sample limit").arg(maxWaveformSamples);
+        case WaveformError::MissingSample:
+            return tr("waveform sample at index %1 is missing").arg(sample);
+        case WaveformError::AccessorSample:
+            return tr("waveform sample at index %1 uses a getter or setter").arg(sample);
+        case WaveformError::NonNumericSample:
+            return tr("waveform sample at index %1 is not a number").arg(sample);
+        case WaveformError::NonFiniteSample:
+            return tr("waveform sample at index %1 is not finite").arg(sample);
+        }
+        return {};
+    }
+
     void initializeBindings()
     {
         // Capture the host's built-ins before user code can replace them.
+        m_waveformErrors = newDictionary(m_engine);
+        const QMetaEnum errors = QMetaEnum::fromType<WaveformError>();
+        for (int i = 0; i < errors.keyCount(); ++i)
+            m_waveformErrors.setProperty(QString::fromLatin1(errors.key(i)), errors.value(i));
         m_byteArrayConstructor = m_engine->globalObject().property(QStringLiteral("Uint8Array"));
         m_consoleFactory = m_engine->evaluate(QStringLiteral(
             "(function(asString) { return function(sink) {"
@@ -499,9 +563,9 @@ private:
             "return result.value; }; }; })"
             "(Function.prototype.call.bind(Object.prototype.hasOwnProperty), TypeError, RangeError)"));
         m_bufferSize = m_engine->evaluate(QStringLiteral(
-            "(function(byteLength) { return function(buffer, maximum) {"
-            "try { const size = byteLength(buffer); return size <= maximum ? size : 0; }"
-            "catch (ignored) { return 0; }"
+            "(function(byteLength) { return function(buffer) {"
+            "try { return byteLength(buffer); }"
+            "catch (ignored) { return undefined; }"
             "}; })(Function.prototype.call.bind("
             "Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get))"));
         m_float64Snapshot = m_engine->evaluate(QStringLiteral(
@@ -510,59 +574,76 @@ private:
             "const length = descriptor(prototype, 'length').get;"
             "const buffer = descriptor(prototype, 'buffer').get;"
             "const set = prototype.set;"
-            "return function(view, maximum) {"
+            "return function(view, maximum, errors) {"
             "if (apply(tag, view, []) !== 'Float64Array') return null;"
             "const size = apply(length, view, []);"
-            "if (size < 1 || size > maximum) return;"
+            "if (size === 0) return errors.Empty;"
+            "if (size > maximum) return errors.TooLong;"
             "const snapshot = new Float64(size);"
             "apply(set, snapshot, [view]);"
             "return apply(buffer, snapshot, []);"
             "}; })(Float64Array, Object.getPrototypeOf(Float64Array.prototype),"
             "Object.getOwnPropertyDescriptor, Reflect.apply)"));
         m_waveformSnapshot = m_engine->evaluate(QStringLiteral(
-            "(function(create, descriptor, hasOwn, isFinite) { return function(array, maximum) {"
+            "(function(create, descriptor, hasOwn, isFinite) {"
+            "function failure(error, index) {"
+            "const result = create(null); result.error = error; result.index = index; return result; }"
+            "return function(array, maximum, errors) {"
             "try {"
             "const length = array.length;"
-            "if (typeof length !== 'number' || length !== (length | 0) || length < 1 || length > maximum) return;"
+            "if (typeof length !== 'number' || length < 0 || length % 1 !== 0) return;"
+            "if (length === 0) return failure(errors.Empty);"
+            "if (length > maximum) return failure(errors.TooLong);"
             "const snapshot = create(null); snapshot.length = length;"
             "for (let i = 0; i < length; ++i) {"
             "const element = descriptor(array, i);"
-            "if (!element || !hasOwn(element, 'value') || !isFinite(element.value)) return;"
+            "if (!element) return failure(errors.MissingSample, i);"
+            "if (!hasOwn(element, 'value')) return failure(errors.AccessorSample, i);"
+            "if (!isFinite(element.value))"
+            "    return failure(typeof element.value === 'number' ? errors.NonFiniteSample : errors.NonNumericSample, i);"
             "snapshot[i] = element.value;"
             "} return snapshot;"
             "} catch (ignored) {}"
             "}; })(Object.create, Object.getOwnPropertyDescriptor,"
             "Function.prototype.call.bind(Object.prototype.hasOwnProperty), Number.isFinite)"));
         m_runScript = m_engine->evaluate(QStringLiteral(
-            "(function(create, hasOwn, asString, defineProperty) {"
+            "(function(create, hasOwn, asString, defineProperty, ownNames) {"
             "return function(script, inputs, outputs, console, types, keys, configuredKeys) {"
             "try {"
+            "const known = create(null);"
             "for (let i = 0; i < keys.length; ++i) {"
             "const key = keys[i]; const configured = configuredKeys[i];"
+            "known[key] = true;"
             "if (!configured) continue;"
+            "known[configured] = true;"
             "const descriptor = create(null);"
             "descriptor.get = function() { return outputs[key]; };"
             "descriptor.set = function(value) { outputs[key] = value; };"
             "defineProperty(outputs, configured, descriptor); }"
             "script(inputs, outputs, console, types);"
+            "const names = ownNames(outputs);"
+            "const unknown = create(null); unknown.length = 0;"
+            "for (let i = 0; i < names.length; ++i) {"
+            "if (!hasOwn(known, names[i])) unknown[unknown.length++] = names[i]; }"
             "const values = create(null);"
             "for (let i = 0; i < keys.length; ++i) {"
             "const key = keys[i]; const channel = outputs[key];"
             "if (channel && hasOwn(channel, 'value')) values[key] = channel.value; }"
-            "return {success: true, values: values};"
+            "return {success: true, values: values, unknown: unknown};"
             "} catch (error) { var message = 'JavaScript exception'; var line = 0;"
             "try { message = asString(error);"
             "if (error != null && typeof error.lineNumber === 'number') line = error.lineNumber;"
             "} catch (ignored) {}"
             "return {success: false, message: message, lineNumber: line}; } }; })"
             "(Object.create, Function.prototype.call.bind(Object.prototype.hasOwnProperty),"
-            "String, Object.defineProperty)"));
+            "String, Object.defineProperty, Object.getOwnPropertyNames)"));
     }
 
     CaScriptConsole *m_console;
     QMutex m_mutex;
     QJSEngine *m_engine = nullptr;
     QJSValue m_runScript;
+    QJSValue m_waveformErrors;
     QJSValue m_waveformSnapshot;
     QJSValue m_bufferSize;
     QJSValue m_float64Snapshot;
@@ -642,6 +723,7 @@ void caScript::executeScript()
             reportDiagnostic(static_cast<QtMsgType>(level), text);
         });
         connect(m_worker, &CaScriptWorker::finished, this, [this](bool success, const QVariantMap &values,
+                                                              const QVariantMap &rejections,
                                                               const QString &diagnostic,
                                                               bool timedOut, bool slow) {
             m_warningTimer->stop();
@@ -663,7 +745,7 @@ void caScript::executeScript()
                 if (!success) reportDiagnostic(QtCriticalMsg, diagnostic);
             }
             m_running = false;
-            if (success && !values.isEmpty()) emit outputValuesReady(values);
+            if (success && (!values.isEmpty() || !rejections.isEmpty())) emit outputValuesReady(values, rejections);
             emit scriptFinished(success);
         });
         m_executionThread->start();

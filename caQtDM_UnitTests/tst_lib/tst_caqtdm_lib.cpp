@@ -584,22 +584,39 @@ void TestCaQtDM_Lib::scriptWritesInternalWaveform()
     QCOMPARE(QByteArray(static_cast<const char *>(data->edata.dataB), 2), QByteArray::fromHex("ff00"));
     QCOMPARE(script.getDisplayText(), QStringLiteral("Succeeded (1 written)"));
 
-    const QStringList rejected = {
-        "new ArrayBuffer(0)", "new ArrayBuffer(4194305)", "new ArrayBuffer(5)",
-        "({byteLength: 3})", "new Uint8Array([0, 128, 255])",
-        "[]", "[, 2]", "[[0]]", "[1, Infinity]", "[1, 256]", "[1, 2, 3, 4, 5]",
-        "new Float64Array(0)", "new Float64Array(1048577)", "new Float64Array([NaN])",
-        "new Float64Array([Infinity])", "new Float64Array([256])", "new Float64Array(5)", "new Float32Array([1, 2])",
-        "new Array(1048577)", "Object.defineProperty([0], '0', {get: function() { return 1; }})"
+    const QList<QPair<QString, QString>> rejected = {
+        {"new ArrayBuffer(0)", "ArrayBuffer is empty"},
+        {"new ArrayBuffer(4194305)", "ArrayBuffer exceeds the 4194304-byte limit"},
+        {"new ArrayBuffer(5)", "waveform length 5 exceeds target NELM 4"},
+        {"({byteLength: 3})", "unsupported output value type"},
+        {"new Uint8Array([0, 128, 255])", "unsupported output value type"},
+        {"[]", "waveform is empty"},
+        {"[, 2]", "waveform sample at index 0 is missing"},
+        {"[[0]]", "waveform sample at index 0 is not a number"},
+        {"[1, Infinity]", "waveform sample at index 1 is not finite"},
+        {"[1, 256]", "waveform sample at index 1 exceeds the target range"},
+        {"[1, 2, 3, 4, 5]", "waveform length 5 exceeds target NELM 4"},
+        {"new Float64Array(0)", "waveform is empty"},
+        {"new Float64Array(1048577)", "waveform exceeds the 1048576-sample limit"},
+        {"new Float64Array([NaN])", "waveform sample at index 0 is not finite"},
+        {"new Float64Array([Infinity])", "waveform sample at index 0 is not finite"},
+        {"new Float64Array([256])", "waveform sample at index 0 exceeds the target range"},
+        {"new Float64Array(5)", "waveform length 5 exceeds target NELM 4"},
+        {"new Float32Array([1, 2])", "unsupported output value type"},
+        {"new Array(1048577)", "waveform exceeds the 1048576-sample limit"},
+        {"Object.defineProperty([0], '0', {get() { throw new Error('getter ran'); }})",
+         "waveform sample at index 0 uses a getter or setter"}
     };
-    for (const QString &value : rejected) {
+    for (const auto &entry : rejected) {
         script.setScript(QStringLiteral(
-            "this.samples[1] = 1; outputs.image.value = %1; outputs.scalar.value = 42;").arg(value));
+            "this.samples[1] = 1; outputs.image.value = %1; outputs.scalar.value = 42;").arg(entry.first));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("caScript .*output .* ignored: .*"));
         const int count = finished.count();
         script.executeScript();
         QTRY_COMPARE(finished.count(), count + 1);
         QVERIFY(finished.last().first().toBool());
+        const QString status = script.getDisplayText();
+        QVERIFY2(status.contains(entry.second), qPrintable(status));
         QCOMPARE(data->edata.valueCount, 2);
         QCOMPARE(QByteArray(static_cast<const char *>(data->edata.dataB), 2), QByteArray::fromHex("ff00"));
         QCOMPARE(m_mutexKnobData->getMutexKnobDataPV(scalar, QStringLiteral("scriptWaveformScalar"))->edata.rvalue, 42.0);
@@ -650,6 +667,35 @@ void TestCaQtDM_Lib::scriptKeepsInternalOutputBinding()
     QCoreApplication::sendEvent(m_caQtDM_Lib, &close);
     QTRY_COMPARE(finished.count(), 2);
     QCOMPARE(m_mutexKnobData->GetMutexKnobData(targetIndex).edata.rvalue, 42.0);
+}
+
+void TestCaQtDM_Lib::scriptReportsUnknownOutputKeys()
+{
+    auto *window = new MessageWindow(m_fakeFileOpenWindow);
+    m_caQtDM_Lib->messageWindowP = window;
+    const QString pv = QStringLiteral("scriptKnownOutput");
+    auto *target = registerInternalGenSoftPV(m_caQtDM_Lib, m_internalPlugin, m_parentAS, pv, "", "");
+    const auto *record = m_mutexKnobData->getMutexKnobDataPV(target, pv);
+    QVERIFY(record);
+    caScript script(m_parentAS);
+    script.setDisplayMode(caScript::Status);
+    script.setOutputChannels({{QStringLiteral("internal://scriptKnownOutput"), QStringLiteral("known")}});
+    m_caQtDM_Lib->HandleWidget(&script, "", false, false);
+    QSignalSpy finished(&script, &caScript::scriptFinished);
+    for (int i = 0; i < 2; ++i) {
+        script.setScript(i == 0 ? QStringLiteral("outputs.misspelled = {value: 17};")
+                                : QStringLiteral("outputs.misspelled = {value: 17}; outputs.known.value = 42;"));
+        script.executeScript();
+        QTRY_COMPARE(finished.count(), i + 1);
+        QVERIFY(finished.last().first().toBool());
+        QCOMPARE(record->edata.rvalue, i == 0 ? 0.0 : 42.0);
+        QVERIFY(script.getDisplayText().startsWith(i == 0 ? QStringLiteral("Writes rejected (1)")
+                                                        : QStringLiteral("Partial write (1 written, 1 rejected)")));
+        QVERIFY(script.getDisplayText().contains(QStringLiteral("Unknown output key \"misspelled\"")));
+    }
+    script.setDisplayMode(caScript::Diagnostics);
+    QVERIFY(script.getDisplayText().contains(QStringLiteral("Unknown output key \"misspelled\"")));
+    QTRY_VERIFY(window->getMessageBoxContents().contains(QStringLiteral("Unknown output key \"misspelled\"")));
 }
 
 void TestCaQtDM_Lib::scriptResolvesOutputMacros()

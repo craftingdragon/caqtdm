@@ -137,7 +137,7 @@ signals:
     void scriptWarning(const QString &message);
     void scriptError(const QString &message);
     void scriptFinished(bool success);
-    void outputValuesReady(const QVariantMap &values);
+    void outputValuesReady(const QVariantMap &values, const QVariantMap &rejections);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
