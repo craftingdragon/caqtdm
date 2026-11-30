@@ -60,6 +60,7 @@ BuildRequires: qt5-qtserialbus-devel qt5-qtsvg-devel qt5-qttools-devel qt5-qtdec
 
 %if 0%{?qt6}
 BuildRequires: qt6-qtbase-devel
+BuildRequires: qt6-qtbase-private-devel
 BuildRequires: qt6-qttools-devel
 BuildRequires: qt6-qtdeclarative-devel
 BuildRequires: qt6-qtsvg-devel
