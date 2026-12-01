@@ -26,6 +26,11 @@
 #include "cascripteditordialog.h"
 #include "cascript.h"
 
+// The Apple compatibility macro conflicts with std::isnan in QtQml headers.
+#ifdef isnan
+#undef isnan
+#endif
+
 #include <QDesignerFormWindowCursorInterface>
 #include <QDesignerFormWindowInterface>
 #include <QDialogButtonBox>
