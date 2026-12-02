@@ -74,6 +74,7 @@ private slots:
     void scriptWritesExistingScalar();
     void scriptKeepsInternalOutputBinding();
     void scriptReportsUnknownOutputKeys();
+    void scriptReportsMalformedOutputAssignments();
     void scriptResolvesOutputMacros();
     void scriptRejectsConflictingMacroOutputs();
     void cameraClickWritesNormalizedImageCoordinates();

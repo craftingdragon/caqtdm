@@ -455,6 +455,61 @@ void TestCaScript::scriptBindingsSurviveModifiedGlobals()
     QCOMPARE(outputs.last().first().toMap().value("__proto__").toInt(), 42);
 }
 
+void TestCaScript::malformedOutputAssignments_data()
+{
+    QTest::addColumn<QString>("source");
+    QTest::addColumn<QString>("rejectedKey");
+    QTest::addColumn<QString>("assignment");
+    QTest::addColumn<bool>("writesValue");
+    QTest::newRow("direct") << QStringLiteral("outputs.scaled = 42;") << QStringLiteral("scaled")
+                            << QStringLiteral("outputs[\"scaled\"].value") << false;
+    QTest::newRow("null") << QStringLiteral("outputs.scaled = null;") << QStringLiteral("scaled")
+                          << QStringLiteral("outputs[\"scaled\"].value") << false;
+    QTest::newRow("undefined") << QStringLiteral("outputs.scaled = undefined;") << QStringLiteral("scaled")
+                               << QStringLiteral("outputs[\"scaled\"].value") << false;
+    QTest::newRow("object-without-value") << QStringLiteral("outputs.scaled = {};") << QStringLiteral("scaled")
+                                          << QStringLiteral("outputs[\"scaled\"].value") << false;
+    QTest::newRow("untouched") << QStringLiteral("void outputs.scaled;") << QString() << QString() << false;
+    QTest::newRow("replacement") << QStringLiteral("outputs.scaled = {value: 42};")
+                                 << QString() << QString() << true;
+    QTest::newRow("corrected") << QStringLiteral("outputs.scaled = 1; outputs.scaled = {value: 42};")
+                               << QString() << QString() << true;
+    QTest::newRow("macro-spellings") << QStringLiteral(
+        "outputs['internal://resolved'] = 1; outputs['internal://$(TARGET)'] = 2;")
+        << QStringLiteral("internal://resolved") << QStringLiteral("outputs[\"internal://$(TARGET)\"].value") << false;
+}
+
+void TestCaScript::malformedOutputAssignments()
+{
+    QFETCH(QString, source);
+    QFETCH(QString, rejectedKey);
+    QFETCH(QString, assignment);
+    QFETCH(bool, writesValue);
+    caScript widget;
+    widget.setOutputChannels({{"internal://result", "scaled"}, {"internal://$(TARGET)", {}}});
+    widget.freezeChannelBindings({"internal://result", "internal://resolved"});
+    widget.setScript(source);
+    QSignalSpy outputs(&widget, &caScript::outputValuesReady);
+    QSignalSpy finished(&widget, &caScript::scriptFinished);
+    widget.executeScript();
+    QTRY_COMPARE(finished.count(), 1);
+    QVERIFY(finished.first().first().toBool());
+    QCOMPARE(outputs.count(), writesValue || !rejectedKey.isEmpty() ? 1 : 0);
+    if (outputs.isEmpty()) return;
+
+    const QVariantMap values = outputs.first().at(0).toMap();
+    const QVariantMap rejections = outputs.first().at(1).toMap();
+    if (writesValue) {
+        QCOMPARE(values.size(), 1);
+        QCOMPARE(values.value("scaled").toInt(), 42);
+        QVERIFY(rejections.isEmpty());
+    } else {
+        QVERIFY(values.isEmpty());
+        QCOMPARE(rejections.size(), 1);
+        QVERIFY(rejections.value(rejectedKey).toString().contains(assignment));
+    }
+}
+
 void TestCaScript::failedScriptDiscardsOutputs_data()
 {
     QTest::addColumn<QString>("script");
@@ -463,6 +518,8 @@ void TestCaScript::failedScriptDiscardsOutputs_data()
     QTest::newRow("syntax") << QStringLiteral("outputs.result.value = 42; const = ;");
     QTest::newRow("getter") << QStringLiteral(
         "Object.defineProperty(outputs.result, 'value', {get() { throw new Error('Failed'); }});");
+    QTest::newRow("malformed-before-error") << QStringLiteral("outputs.result = 42; throw new Error('Failed');");
+    QTest::newRow("malformed-before-timeout") << QStringLiteral("outputs.result = 42; while (true) {}");
 }
 
 void TestCaScript::failedScriptDiscardsOutputs()

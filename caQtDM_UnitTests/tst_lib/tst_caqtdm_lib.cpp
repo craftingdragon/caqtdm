@@ -698,6 +698,51 @@ void TestCaQtDM_Lib::scriptReportsUnknownOutputKeys()
     QTRY_VERIFY(window->getMessageBoxContents().contains(QStringLiteral("Unknown output key \"misspelled\"")));
 }
 
+void TestCaQtDM_Lib::scriptReportsMalformedOutputAssignments()
+{
+    auto *window = new MessageWindow(m_fakeFileOpenWindow);
+    m_caQtDM_Lib->messageWindowP = window;
+    const QString scaledPv = QStringLiteral("scriptMalformedScaled");
+    const QString siblingPv = QStringLiteral("scriptMalformedSibling");
+    auto *scaled = registerInternalGenSoftPV(m_caQtDM_Lib, m_internalPlugin, m_parentAS, scaledPv, "", "");
+    auto *sibling = registerInternalGenSoftPV(m_caQtDM_Lib, m_internalPlugin, m_parentAS, siblingPv, "", "");
+    const auto *scaledRecord = m_mutexKnobData->getMutexKnobDataPV(scaled, scaledPv);
+    const auto *siblingRecord = m_mutexKnobData->getMutexKnobDataPV(sibling, siblingPv);
+    QVERIFY(scaledRecord);
+    QVERIFY(siblingRecord);
+
+    caScript script(m_parentAS);
+    script.setDisplayMode(caScript::Status);
+    script.setOutputChannels({{QStringLiteral("internal://") + scaledPv, QStringLiteral("scaled")},
+                              {QStringLiteral("internal://") + siblingPv, QStringLiteral("sibling")}});
+    script.setScript(QStringLiteral("outputs.scaled.value = 17;"));
+    m_caQtDM_Lib->HandleWidget(&script, "", false, false);
+    QSignalSpy finished(&script, &caScript::scriptFinished);
+    QSignalSpy warnings(&script, &caScript::scriptWarning);
+    script.executeScript();
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(scaledRecord->edata.rvalue, 17.0);
+
+    const QString diagnostic = QStringLiteral("Output binding was replaced without a value. Assign to outputs[\"scaled\"].value.");
+    const QStringList scripts{QStringLiteral("outputs.scaled = 42;"),
+                              QStringLiteral("outputs.scaled = 42; outputs.sibling.value = 9;")};
+    for (int i = 0; i < scripts.size(); ++i) {
+        script.setScript(scripts.at(i));
+        script.executeScript();
+        QTRY_COMPARE(finished.count(), i + 2);
+        QVERIFY(finished.last().first().toBool());
+        QCOMPARE(warnings.count(), i + 1);
+        QCOMPARE(warnings.last().first().toString(), diagnostic);
+        QCOMPARE(scaledRecord->edata.rvalue, 17.0);
+        QCOMPARE(siblingRecord->edata.rvalue, i == 0 ? 0.0 : 9.0);
+        QVERIFY(script.getDisplayText().startsWith(i == 0 ? QStringLiteral("Writes rejected (1)")
+                                                        : QStringLiteral("Partial write (1 written, 1 rejected)")));
+    }
+    script.setDisplayMode(caScript::Diagnostics);
+    QVERIFY(script.getDisplayText().contains(diagnostic));
+    QTRY_VERIFY(window->getMessageBoxContents().contains(diagnostic));
+}
+
 void TestCaQtDM_Lib::scriptResolvesOutputMacros()
 {
     const QString pv = QStringLiteral("scriptMacroResult");

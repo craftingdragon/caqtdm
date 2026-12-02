@@ -444,6 +444,7 @@ public slots:
         QVariantMap rejections;
         if (success) {
             const QJSValue scriptValues = result.property(QStringLiteral("values"));
+            const QJSValue malformed = result.property(QStringLiteral("malformed"));
             const QJSValue unknown = result.property(QStringLiteral("unknown"));
             const int unknownCount = unknown.property(QStringLiteral("length")).toInt();
             for (int i = 0; i < unknownCount && ScriptClock::now() < deadline; ++i) {
@@ -451,6 +452,16 @@ public slots:
                 rejections.insert(key, tr("Unknown output key \"%1\"").arg(key));
             }
             for (auto it = outputs.constBegin(); it != outputs.constEnd() && ScriptClock::now() < deadline; ++it) {
+                if (malformed.hasOwnProperty(it.key())) {
+                    const QString configuredKey = it.value().toString();
+                    const QString key = configuredKey.isEmpty() ? it.key() : configuredKey;
+                    const QJsonDocument subscript(QJsonArray{key});
+                    const QString assignment = QStringLiteral("outputs%1.value")
+                        .arg(QString::fromUtf8(subscript.toJson(QJsonDocument::Compact)));
+                    rejections.insert(it.key(), tr("Output binding was replaced without a value. Assign to %1.")
+                                      .arg(assignment));
+                    continue;
+                }
                 if (!scriptValues.hasOwnProperty(it.key())) continue;
                 const QJSValue output = scriptValues.property(it.key());
                 const bool scalar = output.isBool() || output.isNumber() || output.isString();
@@ -611,9 +622,11 @@ private:
             "return function(script, inputs, outputs, console, types, keys, configuredKeys) {"
             "try {"
             "const known = create(null);"
+            "const original = create(null);"
             "for (let i = 0; i < keys.length; ++i) {"
             "const key = keys[i]; const configured = configuredKeys[i];"
             "known[key] = true;"
+            "original[key] = outputs[key];"
             "if (!configured) continue;"
             "known[configured] = true;"
             "const descriptor = create(null);"
@@ -626,10 +639,12 @@ private:
             "for (let i = 0; i < names.length; ++i) {"
             "if (!hasOwn(known, names[i])) unknown[unknown.length++] = names[i]; }"
             "const values = create(null);"
+            "const malformed = create(null);"
             "for (let i = 0; i < keys.length; ++i) {"
             "const key = keys[i]; const channel = outputs[key];"
-            "if (channel && hasOwn(channel, 'value')) values[key] = channel.value; }"
-            "return {success: true, values: values, unknown: unknown};"
+            "if (channel && hasOwn(channel, 'value')) values[key] = channel.value;"
+            "else if (channel !== original[key] && hasOwn(outputs, key)) malformed[key] = true; }"
+            "return {success: true, values: values, unknown: unknown, malformed: malformed};"
             "} catch (error) { var message = 'JavaScript exception'; var line = 0;"
             "try { message = asString(error);"
             "if (error != null && typeof error.lineNumber === 'number') line = error.lineNumber;"

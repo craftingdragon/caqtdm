@@ -67,6 +67,8 @@ private slots:
     void inputReconfigurationClearsSnapshot();
     void outputsAreResetBetweenRuns();
     void scriptBindingsSurviveModifiedGlobals();
+    void malformedOutputAssignments_data();
+    void malformedOutputAssignments();
     void failedScriptDiscardsOutputs_data();
     void failedScriptDiscardsOutputs();
     void invalidOutputJsonPreservesConfiguration();

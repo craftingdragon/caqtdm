@@ -2950,7 +2950,10 @@ has no equivalent in MEDM
 
       An assignment such as ``outputs.misspelled = {value: 17}`` reports an
       unknown output key when ``misspelled`` is absent from the output channel
-      list. A waveform such as ``outputs.image.value = [0, NaN]`` reports a
+      list. Replacing a configured binding directly with a value, as in
+      ``outputs.scaled = 42``, reports a rejected write. Use
+      ``outputs.scaled.value = 42`` to write to that channel.
+      A waveform such as ``outputs.image.value = [0, NaN]`` reports a
       non-finite sample at index 1. Sample indices start at zero. Other valid
       assignments in the same run can still write.
 
