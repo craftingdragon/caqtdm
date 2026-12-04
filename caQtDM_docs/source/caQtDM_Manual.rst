@@ -2807,7 +2807,10 @@ has no equivalent in MEDM
    changes to its channel bindings.
 
    Double-click the widget in Qt Designer or choose *Edit JavaScript...* from
-   its context menu. The editor highlights JavaScript syntax and checks it after
+   its context menu. Use *Insert input* and *Insert output* to insert a configured
+   channel's ``.value`` expression at the cursor or replace the current selection.
+   The expression uses the alias when configured, or the channel name with any
+   macro references preserved. The editor highlights JavaScript syntax and checks it after
    a pause in typing. Use *Check Syntax* to check immediately. **OK** saves the
    script when the syntax is valid, and **Cancel** discards edits. The editor
    compiles the draft for the syntax check without running it. Where Qt provides

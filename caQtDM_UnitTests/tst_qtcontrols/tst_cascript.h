@@ -83,6 +83,8 @@ private slots:
     void scriptEditorAndRuntimeAgreeOnExamples_data();
     void scriptEditorAndRuntimeAgreeOnExamples();
     void scriptEditorSavesOnlyTheTargetWidget();
+    void scriptEditorInsertsConfiguredBindings();
+    void scriptEditorDisablesEmptyBindingMenus();
     void channelDialogShowsConfigurationAndCancelPreservesIt_data();
     void channelDialogShowsConfigurationAndCancelPreservesIt();
     void channelDialogAddsAndRemovesRows_data();

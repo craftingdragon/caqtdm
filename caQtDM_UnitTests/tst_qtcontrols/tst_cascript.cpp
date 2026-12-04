@@ -32,6 +32,7 @@
 
 #include <QApplication>
 #include <QDialogButtonBox>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QLabel>
 #include <QJsonDocument>
@@ -46,6 +47,7 @@
 #include <QThread>
 #include <QTableWidget>
 #include <QPushButton>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <memory>
 
@@ -848,6 +850,76 @@ void TestCaScript::scriptEditorSavesOnlyTheTargetWidget()
     QCOMPARE(cursor->widgetProperties.size(), 1);
     QCOMPARE(cursor->widgetProperties.value(QStringLiteral("script")).toString(), script);
     QCOMPARE(other.getScript(), QStringLiteral("return 99;"));
+}
+
+void TestCaScript::scriptEditorInsertsConfiguredBindings()
+{
+    FakeFormWindow form;
+    caScript target(&form);
+    caScript other(&form);
+    other.setScript(QStringLiteral("return 99;"));
+    target.setScript(QStringLiteral("placeholder"));
+    const QString specialAlias = QStringLiteral("rack\"\\") + QChar(0x2028) + QChar(0x2029);
+    target.setInputChannels({{"internal://sample", "sample"}, {"internal://rack", specialAlias}});
+    target.setOutputChannels({{"internal://scaled", "scaled"}, {"internal://$(TARGET).VAL", {}}});
+
+    CaScriptEditorDialog dialog(&target);
+    auto *editor = dialog.findChild<QPlainTextEdit *>(QStringLiteral("scriptEditor"));
+    auto *input = dialog.findChild<QToolButton *>(QStringLiteral("insertScriptInput"));
+    auto *output = dialog.findChild<QToolButton *>(QStringLiteral("insertScriptOutput"));
+    QVERIFY(editor);
+    QVERIFY(input && input->menu());
+    QVERIFY(output && output->menu());
+    QVERIFY(input->isEnabled());
+    QVERIFY(output->isEnabled());
+    const auto inputs = input->menu()->actions();
+    const auto outputs = output->menu()->actions();
+    QCOMPARE(inputs.size(), 2);
+    QCOMPARE(outputs.size(), 2);
+    QCOMPARE(inputs.first()->text(), QStringLiteral("sample (internal://sample)"));
+    QCOMPARE(outputs.first()->text(), QStringLiteral("scaled (internal://scaled)"));
+    QCOMPARE(outputs.last()->text(), QStringLiteral("internal://$(TARGET).VAL"));
+
+    editor->selectAll();
+    inputs.first()->trigger();
+    QCOMPARE(editor->toPlainText(), QStringLiteral("inputs.sample.value"));
+    editor->undo();
+    QCOMPARE(editor->toPlainText(), QStringLiteral("placeholder"));
+    editor->selectAll();
+    outputs.first()->trigger();
+    QCOMPARE(editor->toPlainText(), QStringLiteral("outputs.scaled.value"));
+
+    editor->selectAll();
+    outputs.last()->trigger();
+    editor->insertPlainText(QStringLiteral(" = "));
+    inputs.last()->trigger();
+    const QString expected = QStringLiteral(
+        R"(outputs["internal://$(TARGET).VAL"].value = inputs["rack\"\\\u2028\u2029"].value)");
+    QCOMPARE(editor->toPlainText(), expected);
+    QCOMPARE(target.getScript(), QStringLiteral("placeholder"));
+    QVERIFY(form.fakeCursor()->widgetProperties.isEmpty());
+
+    QSignalSpy accepted(&dialog, &QDialog::accepted);
+    dialog.accept();
+    QCOMPARE(accepted.count(), 1);
+    QCOMPARE(form.fakeCursor()->propertyWidget, static_cast<QWidget *>(&target));
+    QCOMPARE(form.fakeCursor()->widgetProperties.size(), 1);
+    QCOMPARE(form.fakeCursor()->widgetProperties.value(QStringLiteral("script")).toString(), expected);
+    QCOMPARE(other.getScript(), QStringLiteral("return 99;"));
+}
+
+void TestCaScript::scriptEditorDisablesEmptyBindingMenus()
+{
+    caScript target;
+    CaScriptEditorDialog dialog(&target);
+    auto *input = dialog.findChild<QToolButton *>(QStringLiteral("insertScriptInput"));
+    auto *output = dialog.findChild<QToolButton *>(QStringLiteral("insertScriptOutput"));
+    QVERIFY(input && input->menu());
+    QVERIFY(output && output->menu());
+    QVERIFY(!input->isEnabled());
+    QVERIFY(!output->isEnabled());
+    QVERIFY(input->menu()->actions().isEmpty());
+    QVERIFY(output->menu()->actions().isEmpty());
 }
 
 void TestCaScript::channelDialogShowsConfigurationAndCancelPreservesIt_data()

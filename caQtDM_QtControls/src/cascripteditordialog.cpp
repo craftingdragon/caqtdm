@@ -31,13 +31,17 @@
 #undef isnan
 #endif
 
+#include <QAction>
 #include <QDesignerFormWindowCursorInterface>
 #include <QDesignerFormWindowInterface>
 #include <QDialogButtonBox>
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QJSEngine>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QLabel>
+#include <QMenu>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -45,6 +49,7 @@
 #include <QSyntaxHighlighter>
 #include <QTextBlock>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #ifdef CAQTDM_SCRIPT_PARSER_DIAGNOSTICS
@@ -54,6 +59,45 @@
 #endif
 
 namespace {
+
+QString bindingExpression(const QString &group, const QString &key)
+{
+    static const QRegularExpression identifier(QStringLiteral("\\A[A-Za-z_$][A-Za-z0-9_$]*\\z"));
+    if (identifier.match(key).hasMatch()) {
+        return group + QLatin1Char('.') + key + QStringLiteral(".value");
+    }
+
+    const QJsonDocument subscript(QJsonArray{key});
+    QString quoted = QString::fromUtf8(subscript.toJson(QJsonDocument::Compact));
+    quoted.replace(QChar(0x2028), QStringLiteral("\\u2028"));
+    quoted.replace(QChar(0x2029), QStringLiteral("\\u2029"));
+    return group + quoted + QStringLiteral(".value");
+}
+
+QToolButton *bindingMenu(const QString &label, const QString &objectName, const QString &group,
+                         const QList<caScript::InputChannel> &channels, QPlainTextEdit *editor, QWidget *parent)
+{
+    auto *button = new QToolButton(parent);
+    button->setObjectName(objectName);
+    button->setText(label);
+    button->setPopupMode(QToolButton::InstantPopup);
+    auto *menu = new QMenu(button);
+    button->setMenu(menu);
+    for (const auto &channel : channels) {
+        const QString key = channel.alias.isEmpty() ? channel.channel : channel.alias;
+        QString title = channel.alias.isEmpty() ? channel.channel
+                                               : QStringLiteral("%1 (%2)").arg(channel.alias, channel.channel);
+        title.replace(QLatin1Char('&'), QStringLiteral("&&"));
+        const QString expression = bindingExpression(group, key);
+        QAction *action = menu->addAction(title);
+        QObject::connect(action, &QAction::triggered, editor, [editor, expression]() {
+            editor->insertPlainText(expression);
+            editor->setFocus();
+        });
+    }
+    button->setEnabled(!channels.isEmpty());
+    return button;
+}
 
 struct SyntaxLocation
 {
@@ -261,6 +305,13 @@ CaScriptEditorDialog::CaScriptEditorDialog(caScript *widget, QWidget *parent)
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     auto *layout = new QVBoxLayout(this);
+    auto *bindings = new QHBoxLayout;
+    bindings->addWidget(bindingMenu(tr("Insert input"), QStringLiteral("insertScriptInput"),
+                                    QStringLiteral("inputs"), widget->getInputChannels(), m_editor, this));
+    bindings->addWidget(bindingMenu(tr("Insert output"), QStringLiteral("insertScriptOutput"),
+                                    QStringLiteral("outputs"), widget->getOutputChannels(), m_editor, this));
+    bindings->addStretch();
+    layout->addLayout(bindings);
     layout->addWidget(m_editor, 1);
     layout->addLayout(validation);
     layout->addWidget(buttons);
