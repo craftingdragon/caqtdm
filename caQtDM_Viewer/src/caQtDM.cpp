@@ -197,6 +197,7 @@ int main(int argc, char *argv[])
     Q_INIT_RESOURCE(caQtDM);
 #ifdef MOBILE
     Q_INIT_RESOURCE(qtcontrols);
+    Q_INIT_RESOURCE(scripts);
 #endif
 
     // we do not want numbers with a group separators

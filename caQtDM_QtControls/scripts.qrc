@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/caqtdm">
+        <file>scripts/cascript-bindings.js</file>
+        <file>scripts/cascript-wrapper.js</file>
+    </qresource>
+</RCC>

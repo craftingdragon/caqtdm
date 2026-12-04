@@ -76,6 +76,9 @@ private slots:
     void explicitScalarConversions();
     void conversionsPreserveInputSnapshot();
     void numericWaveformSnapshotSurvivesUpdateAndDisconnect();
+    void numericWaveformMaterializesOnDemand();
+    void malformedNumericSnapshotFailsBeforeScript();
+    void numericWaveformMaterializationCanTimeOut();
     void waveformSnapshotUsesJavaScriptArray();
     void scriptEditorOpensFromPreferredTaskAction();
     void scriptEditorChecksSyntaxLiveWithoutRunning();

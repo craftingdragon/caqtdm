@@ -656,6 +656,99 @@ void TestCaScript::numericWaveformSnapshotSurvivesUpdateAndDisconnect()
     QVERIFY(finished.last().first().toBool());
 }
 
+void TestCaScript::numericWaveformMaterializesOnDemand()
+{
+    caScript widget;
+    widget.setInputChannels({{"source", "sample"}});
+    const double first[] = {1.25, 2.5, 3.75, 4.5};
+    const double second[] = {5, 6, 7, 8};
+    const QVariantMap metadata{{"connected", true}, {"fieldtype", int(caScript::Double)}, {"valueCount", 4},
+                               {"dimCount", 2}, {"dim", QVariantList{2, 2}}};
+    QSignalSpy finished(&widget, &caScript::scriptFinished);
+    widget.updateNumericInputSample(0, metadata, QByteArray(reinterpret_cast<const char *>(first), sizeof(first)));
+    widget.setScript(QStringLiteral(
+        "const sample = inputs.sample;"
+        "if (!('value' in sample) || sample.valueCount !== 4) throw Error('Missing metadata');"
+        "sample.rawBytes.fill(0); this.saved = sample;"));
+    widget.executeScript();
+    QTRY_COMPARE(finished.size(), 1);
+    QVERIFY(finished.last().first().toBool());
+
+    widget.updateNumericInputSample(0, metadata, QByteArray(reinterpret_cast<const char *>(second), sizeof(second)));
+    widget.updateInputSample(0, {{"connected", false}}, QVariant());
+    widget.setScript(QStringLiteral(
+        "const desc = Object.getOwnPropertyDescriptor(this.saved, 'value');"
+        "const matrix = this.saved.value;"
+        "if (desc.value !== matrix || !desc.enumerable || !desc.writable || !desc.configurable)"
+        "    throw Error('Wrong descriptor');"
+        "if (!Array.isArray(matrix) || !Array.isArray(matrix[0]) || matrix[0][0] !== 1.25 || matrix[1][1] !== 4.5)"
+        "    throw Error('Wrong matrix snapshot');"
+        "matrix[0][0] = 99;"
+        "if (this.saved.value !== matrix || this.saved.value[0][0] !== 99) throw Error('Array rebuilt');"
+        "if (inputs.sample.connected !== false || inputs.sample.value[0][0] !== 5) throw Error('Wrong current sample');"
+        "const sample = inputs.sample; delete sample.value;"
+        "if ('value' in sample || sample.value !== undefined) throw Error('Value restored after deletion');"
+        "sample.value = [12]; if (sample.value[0] !== 12) throw Error('Value assignment lost');"));
+    widget.executeScript();
+    QTRY_COMPARE(finished.size(), 2);
+    QVERIFY(finished.last().first().toBool());
+
+    widget.setScript(QStringLiteral(
+        "inputs.sample.value = [17];"
+        "if (inputs.sample.value[0] !== 17) throw Error('Overwritten value restored');"));
+    widget.executeScript();
+    QTRY_COMPARE(finished.size(), 3);
+    QVERIFY(finished.last().first().toBool());
+}
+
+void TestCaScript::malformedNumericSnapshotFailsBeforeScript()
+{
+    caScript widget;
+    widget.setInputChannels({{"source", "sample"}});
+    widget.updateNumericInputSample(0, {{"connected", true}, {"fieldtype", int(caScript::Double)}, {"valueCount", 2}},
+                                    QByteArray(sizeof(double), '\0'));
+    widget.setScript(QStringLiteral("console.log(inputs.sample.valueCount);"));
+    QSignalSpy finished(&widget, &caScript::scriptFinished);
+    QSignalSpy info(&widget, &caScript::scriptInfo);
+    QSignalSpy error(&widget, &caScript::scriptError);
+    widget.executeScript();
+    QTRY_COMPARE(finished.size(), 1);
+    QVERIFY(!finished.last().first().toBool());
+    QVERIFY(info.isEmpty());
+    QCOMPARE(error.size(), 1);
+    QVERIFY(error.first().first().toString().contains(QStringLiteral("Cannot prepare numeric input sample")));
+}
+
+void TestCaScript::numericWaveformMaterializationCanTimeOut()
+{
+    caScript widget;
+    widget.setInputChannels({{"source", "sample"}});
+    widget.setOutputChannels({{"internal://target", "result"}});
+    widget.updateNumericInputSample(0, {{"connected", true}, {"fieldtype", int(caScript::Double)}, {"valueCount", 2}},
+                                    QByteArray(2 * sizeof(double), '\0'));
+    widget.setScript(QStringLiteral(
+        "if (typeof Proxy !== 'function') return;"
+        "outputs.result.value = 7;"
+        "Object.defineProperty(Array.prototype, '0', {configurable: true, set: function() {"
+        "    delete Array.prototype[0]; console.log('materializing'); while (true) {}"
+        "}});"
+        "void inputs.sample.value;"));
+    QSignalSpy finished(&widget, &caScript::scriptFinished);
+    QSignalSpy outputs(&widget, &caScript::outputValuesReady);
+    QSignalSpy info(&widget, &caScript::scriptInfo);
+    widget.executeScript();
+    QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 2500);
+    QVERIFY(!finished.last().first().toBool());
+    QCOMPARE(info.size(), 1);
+    QCOMPARE(info.first().first().toString(), QStringLiteral("materializing"));
+    QVERIFY(outputs.isEmpty());
+    widget.setScript(QStringLiteral("outputs.result.value = inputs.sample.value.length;"));
+    widget.executeScript();
+    QTRY_COMPARE(finished.size(), 2);
+    QVERIFY(finished.last().first().toBool());
+    QCOMPARE(outputs.size(), 1);
+}
+
 void TestCaScript::waveformSnapshotUsesJavaScriptArray()
 {
     caScript widget;

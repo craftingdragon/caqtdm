@@ -54,7 +54,7 @@ freebsd {
    INCLUDEPATH += /usr/local/include
 }
 
-RESOURCES = qtcontrols.qrc
+RESOURCES = qtcontrols.qrc scripts.qrc
 RC_FILE = ./src/qtcontrols.rc
 
 #vtune study

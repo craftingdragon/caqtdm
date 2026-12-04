@@ -2906,7 +2906,10 @@ has no equivalent in MEDM
    ``inputs[key]``
       Snapshot of the latest input. Scalar values are numbers or strings.
       Numeric and string waveforms are arrays, numeric matrices are arrays of
-      rows, and char waveforms are exposed as text and bytes. The snapshot also
+      rows, and char waveforms are exposed as text and bytes. caScript builds a
+      numeric waveform or matrix array when JavaScript reads ``.value`` or
+      inspects its property descriptor. Use ``valueCount`` if you only need
+      the sample count. The snapshot also
       provides channel metadata such as ``connected``, ``accessR``, ``accessW``,
       ``status``, ``severity``, ``units``, ``precision``, ``nelm``,
       ``valueCount``, ``dimCount``, ``dim``, and the fields for display, alarm,
