@@ -13,7 +13,7 @@ env:
   QT_VERSION: 6.12.0
   OPENSSL_LTS_SERIES: '3.5'
   QWT_VERSION: v6.3.0
-  EPICS_VERSION: R7.0.10
+  EPICS_VERSION: R7.0.11
   IOS_DEPLOYMENT_TARGET: '18.0'
   QT_ROOT: ${{ github.workspace }}/.ci-cache/Qt
   QT_HOST_ROOT: ${{ github.workspace }}/.ci-cache/Qt/6.12.0/macos-host
@@ -34,7 +34,7 @@ jobs:
       commit_sha: ${{ steps.openssl-version.outputs.commit_sha }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Determine latest OpenSSL LTS release
         id: openssl-version
@@ -53,7 +53,7 @@ jobs:
       host_key: ${{ steps.toolchain.outputs.host_key }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Identify Xcode and SDKs
         id: toolchain
@@ -69,14 +69,14 @@ jobs:
 
       - name: Restore installed Qt host
         id: cache-host
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.QT_HOST_ROOT }}
           key: qt-ios-host-v3-${{ runner.os }}-${{ runner.arch }}-qt${{ env.QT_VERSION }}-${{ steps.toolchain.outputs.host_key }}-${{ hashFiles('ci/ios/build-qt-host.sh') }}
 
       - name: Restore Qt source
         if: steps.cache-host.outputs.cache-hit != 'true'
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.QT_ROOT }}/${{ env.QT_VERSION }}/source
           key: qt-ios-source-v1-qt${{ env.QT_VERSION }}
@@ -122,7 +122,7 @@ jobs:
       actions: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Select target directories and verify toolchain
         run: |
@@ -139,7 +139,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Restore installed Qt host
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.QT_HOST_ROOT }}
           key: qt-ios-host-v3-${{ runner.os }}-${{ runner.arch }}-qt${{ env.QT_VERSION }}-${{ needs.build-qt-host.outputs.host_key }}-${{ hashFiles('ci/ios/build-qt-host.sh') }}
@@ -152,7 +152,7 @@ jobs:
 
       - name: Restore Qt iOS SDK cache
         id: cache-qt-target
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.QT_ROOT }}/${{ env.QT_VERSION }}/${{ matrix.qt_install_target }}
           key: qt-ios-target-v3-${{ runner.os }}-${{ runner.arch }}-qt${{ env.QT_VERSION }}-${{ matrix.qt_install_target }}-${{ needs.build-qt-host.outputs.toolchain_key }}-ios${{ env.IOS_DEPLOYMENT_TARGET }}-openssl${{ needs.resolve-openssl.outputs.version }}-${{ needs.resolve-openssl.outputs.commit_sha }}-${{ hashFiles('ci/ios/build-qt-host.sh', 'ci/ios/build-qt-target.sh', 'ci/ios/build-openssl.sh') }}
@@ -160,7 +160,7 @@ jobs:
       - name: Restore Qt source
         if: steps.cache-qt-target.outputs.cache-hit != 'true'
         id: cache-qt-source
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.QT_ROOT }}/${{ env.QT_VERSION }}/source
           key: qt-ios-source-v1-qt${{ env.QT_VERSION }}
@@ -171,7 +171,7 @@ jobs:
 
       - name: Restore OpenSSL iOS cache
         id: cache-openssl
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.OPENSSL_IOS_ROOT }}/${{ needs.resolve-openssl.outputs.version }}/${{ matrix.openssl_install_target }}
           key: openssl-ios-${{ needs.resolve-openssl.outputs.version }}-${{ needs.resolve-openssl.outputs.commit_sha }}-${{ matrix.openssl_cache_target }}-${{ needs.build-qt-host.outputs.toolchain_key }}-ios${{ env.IOS_DEPLOYMENT_TARGET }}-${{ hashFiles('ci/ios/build-openssl.sh') }}
@@ -217,7 +217,7 @@ jobs:
           require_arch "${QT_TARGET_ROOT}/lib/QtCore.framework/QtCore" arm64
 
   build-epics:
-    name: Build EPICS 7.0.10 for iOS SDKs
+    name: Build EPICS 7.0.11 for iOS SDKs
     runs-on: macos-15
     permissions:
       contents: read
@@ -226,7 +226,7 @@ jobs:
       toolchain_key: ${{ steps.toolchain.outputs.key }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Identify Xcode and SDKs
         id: toolchain
@@ -239,9 +239,9 @@ jobs:
           SIM_SDK="$(xcrun --sdk iphonesimulator --show-sdk-version)"
           echo "key=xcode${XCODE_VERSION}-ios${IOS_SDK}-sim${SIM_SDK}" >> "$GITHUB_OUTPUT"
 
-      - name: Cache EPICS 7.0.10 iOS build
+      - name: Cache EPICS 7.0.11 iOS build
         id: cache-epics
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.EPICS_BASE }}
           key: epics-ios-${{ runner.os }}-${{ runner.arch }}-epics${{ env.EPICS_VERSION }}-${{ steps.toolchain.outputs.key }}-ios${{ env.IOS_DEPLOYMENT_TARGET }}-${{ hashFiles('ci/epics-ios/**') }}
@@ -306,7 +306,7 @@ jobs:
       actions: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Select target directories
         run: |
@@ -319,25 +319,25 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Restore installed Qt host
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.QT_HOST_ROOT }}
           key: qt-ios-host-v3-${{ runner.os }}-${{ runner.arch }}-qt${{ env.QT_VERSION }}-${{ needs.build-qt-host.outputs.host_key }}-${{ hashFiles('ci/ios/build-qt-host.sh') }}
 
       - name: Restore Qt iOS SDK cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.QT_ROOT }}/${{ env.QT_VERSION }}/${{ matrix.qt_install_target }}
           key: qt-ios-target-v3-${{ runner.os }}-${{ runner.arch }}-qt${{ env.QT_VERSION }}-${{ matrix.qt_install_target }}-${{ needs.build-qt-host.outputs.toolchain_key }}-ios${{ env.IOS_DEPLOYMENT_TARGET }}-openssl${{ needs.resolve-openssl.outputs.version }}-${{ needs.resolve-openssl.outputs.commit_sha }}-${{ hashFiles('ci/ios/build-qt-host.sh', 'ci/ios/build-qt-target.sh', 'ci/ios/build-openssl.sh') }}
 
       - name: Restore OpenSSL iOS cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.OPENSSL_IOS_ROOT }}/${{ needs.resolve-openssl.outputs.version }}/${{ matrix.openssl_install_target }}
           key: openssl-ios-${{ needs.resolve-openssl.outputs.version }}-${{ needs.resolve-openssl.outputs.commit_sha }}-${{ matrix.openssl_cache_target }}-${{ needs.build-qt-host.outputs.toolchain_key }}-ios${{ env.IOS_DEPLOYMENT_TARGET }}-${{ hashFiles('ci/ios/build-openssl.sh') }}
 
       - name: Restore EPICS iOS cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.EPICS_BASE }}
           key: epics-ios-${{ runner.os }}-${{ runner.arch }}-epics${{ env.EPICS_VERSION }}-${{ needs.build-epics.outputs.toolchain_key }}-ios${{ env.IOS_DEPLOYMENT_TARGET }}-${{ hashFiles('ci/epics-ios/**') }}
@@ -372,7 +372,7 @@ jobs:
 
       - name: Cache Qwt
         id: cache-qwt
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}/.ci-cache/qwt-${{ matrix.epics_arch }}
           key: qwt-ios-${{ runner.os }}-${{ runner.arch }}-${{ env.QWT_VERSION }}-qt${{ env.QT_VERSION }}-${{ matrix.epics_arch }}-${{ needs.build-qt-host.outputs.toolchain_key }}-ios${{ env.IOS_DEPLOYMENT_TARGET }}-${{ hashFiles('ci/ios/build-qwt.sh', 'ci/ios/build-qt-host.sh', 'ci/ios/build-qt-target.sh') }}
