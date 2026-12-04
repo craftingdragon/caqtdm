@@ -4,6 +4,7 @@
 |---|---|---|
 | [`script_debug.ui`](script_debug.ui) | Compare all four caScript display modes without an IOC. | [Scenarios and expected results](#debug-display) |
 | `script_scalar_outputs.ui` | EPICS score × Internal factor; metadata. | [Expected values and inputs](script_scalar_outputs.md) |
+| [`script_macros.ui`](script_macros.ui) | Macro-expanded input and output bindings using only internal PVs. | [Launch and expected results](#macro-bindings) |
 | `script_mandelbrot.ui` | Explore the Apfelmännchen with live rendering, palettes, zoom, and pan. | [Launch and expected image](#mandelbrot) |
 | `script_median.ui` | Median and count above a threshold. | [Test data and waveform limitation](script_median.md) |
 | `script_conversions.ui` | Seven-by-seven scalar conversion matrix, decoding and array rejection in tabs. | [Inputs and expected results](script_conversions.md) |
@@ -30,6 +31,25 @@ Select a scenario to run the four scripts or click **Run Again** to repeat it.
 
 Hidden stays blank in the viewer. In Qt Designer, select any of the four blue
 caScript widgets to inspect its `displayMode` property.
+
+## Macro bindings
+
+From the repository root, open the panel with a P macro.
+
+```sh
+caQtDM -macro "P=scriptMacroA" "$PWD/caQtDM_Tests/script_macros.ui"
+```
+
+The panel requires no IOC. Sample starts at 6, Factor starts at 7, and
+Product should show 42 with the script status **Succeeded (1 written)**.
+Change Sample to 8 and press Enter to get 56. **Run Again** repeats the
+calculation with the current inputs. Open the same panel with
+`P=scriptMacroB` to exercise a second set of internal PVs.
+
+In Qt Designer, select `macroScript` and open **Edit JavaScript**. The
+insertion menus offer `inputs.sample.value`,
+`inputs["internal://$(P):FACTOR"].value`, and
+`outputs["internal://$(P):RESULT.VAL"].value`.
 
 ## Mandelbrot
 

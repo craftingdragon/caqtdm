@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ScriptMacroTest</class>
+ <widget class="QMainWindow" name="ScriptMacroTest">
+  <property name="geometry">
+   <rect><x>0</x><y>0</y><width>490</width><height>220</height></rect>
+  </property>
+  <property name="windowTitle">
+   <string>caScript Macro Test</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QVBoxLayout" name="panelLayout">
+    <item>
+     <widget class="QLabel" name="instructions">
+      <property name="text">
+       <string>Open with -macro "P=scriptMacroA". Edit either input and press Enter to recalculate.</string>
+      </property>
+      <property name="wordWrap"><bool>true</bool></property>
+     </widget>
+    </item>
+    <item>
+     <layout class="QFormLayout" name="channelsLayout">
+      <property name="fieldGrowthPolicy"><enum>QFormLayout::AllNonFixedFieldsGrow</enum></property>
+      <item row="0" column="0">
+       <widget class="QLabel" name="sampleLabel">
+        <property name="text"><string>&amp;Sample (aliased input)</string></property>
+        <property name="buddy"><cstring>sampleEntry</cstring></property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="caTextEntry" name="sampleEntry">
+        <property name="minimumSize"><size><width>120</width><height>24</height></size></property>
+        <property name="channel"><string notr="true">internal://$(P):SAMPLE</string></property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="factorLabel">
+        <property name="text"><string>&amp;Factor (unaliased input)</string></property>
+        <property name="buddy"><cstring>factorEntry</cstring></property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="caTextEntry" name="factorEntry">
+        <property name="minimumSize"><size><width>120</width><height>24</height></size></property>
+        <property name="channel"><string notr="true">internal://$(P):FACTOR</string></property>
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="resultLabel">
+        <property name="text"><string>Product (unaliased output)</string></property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="caLineEdit" name="resultReadback">
+        <property name="minimumSize"><size><width>120</width><height>24</height></size></property>
+        <property name="channel"><string notr="true">internal://$(P):RESULT.VAL</string></property>
+       </widget>
+      </item>
+     </layout>
+    </item>
+    <item>
+     <layout class="QHBoxLayout" name="scriptLayout">
+      <item>
+       <widget class="QPushButton" name="runAgain">
+        <property name="text"><string>Run Again</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="caScript" name="macroScript">
+        <property name="minimumSize"><size><width>0</width><height>42</height></size></property>
+        <property name="displayMode"><enum>caScript::Status</enum></property>
+        <property name="triggerMode"><enum>caScript::AnyInput</enum></property>
+        <property name="executionMode"><enum>caScript::DataDriven</enum></property>
+        <property name="script">
+         <string notr="true">const product = inputs.sample.value * inputs["internal://$(P):FACTOR"].value;
+ outputs["internal://$(P):RESULT.VAL"].value = product;</string>
+        </property>
+        <property name="channels">
+         <string notr="true">[{"channel":"internal://$(P):SAMPLE","alias":"sample"},{"channel":"internal://$(P):FACTOR"}]</string>
+        </property>
+        <property name="outputChannels">
+         <string notr="true">[{"channel":"internal://$(P):RESULT.VAL"}]</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </item>
+   </layout>
+   <widget class="genSoftPV" name="sampleDefinition">
+    <property name="geometry"><rect><x>0</x><y>0</y><width>0</width><height>0</height></rect></property>
+    <property name="variable"><string notr="true">$(P):SAMPLE</string></property>
+    <property name="dataType"><enum>genSoftPV::Double</enum></property>
+    <property name="value"><string notr="true">6</string></property>
+   </widget>
+   <widget class="genSoftPV" name="factorDefinition">
+    <property name="geometry"><rect><x>0</x><y>0</y><width>0</width><height>0</height></rect></property>
+    <property name="variable"><string notr="true">$(P):FACTOR</string></property>
+    <property name="dataType"><enum>genSoftPV::Double</enum></property>
+    <property name="value"><string notr="true">7</string></property>
+   </widget>
+   <widget class="genSoftPV" name="resultDefinition">
+    <property name="geometry"><rect><x>0</x><y>0</y><width>0</width><height>0</height></rect></property>
+    <property name="variable"><string notr="true">$(P):RESULT</string></property>
+    <property name="dataType"><enum>genSoftPV::Double</enum></property>
+    <property name="value"><string notr="true">0</string></property>
+   </widget>
+  </widget>
+ </widget>
+ <customwidgets>
+  <customwidget>
+   <class>caLineEdit</class><extends>QLineEdit</extends><header>calineedit.h</header>
+  </customwidget>
+  <customwidget>
+   <class>caTextEntry</class><extends>caLineEdit</extends><header>catextentry.h</header>
+  </customwidget>
+  <customwidget>
+   <class>caScript</class><extends>QWidget</extends><header>cascript.h</header>
+  </customwidget>
+  <customwidget>
+   <class>genSoftPV</class><extends>QLabel</extends><header>gensoftpv.h</header>
+  </customwidget>
+ </customwidgets>
+ <resources/>
+ <connections>
+  <connection>
+   <sender>runAgain</sender><signal>clicked()</signal>
+   <receiver>macroScript</receiver><slot>executeScript()</slot>
+   <hints/>
+  </connection>
+ </connections>
+</ui>
