@@ -45,6 +45,7 @@ private slots:
     void executionModesRespectConnectionFreshness();
     void constantModeAllowsMissingInputs();
     void nativeTimestampLookup();
+    void viewerTimeZone();
     void nativeTimestampDeadlineAndShutdown();
     void monitorTriggerPolicies_data();
     void monitorTriggerPolicies();

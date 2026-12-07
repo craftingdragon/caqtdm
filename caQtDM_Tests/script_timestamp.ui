@@ -3,7 +3,7 @@
  <class>ScriptTimestamp</class>
  <widget class="QWidget" name="ScriptTimestamp">
   <property name="geometry">
-   <rect><x>0</x><y>0</y><width>490</width><height>180</height></rect>
+   <rect><x>0</x><y>0</y><width>545</width><height>195</height></rect>
   </property>
   <property name="windowTitle">
    <string>caScript native timestamp</string>
@@ -32,24 +32,79 @@
     </layout>
    </item>
    <item>
+    <layout class="QFormLayout" name="timestampLayout">
+     <item row="0" column="0">
+      <widget class="QLabel" name="localLabel">
+       <property name="text"><string>Local TZ</string></property>
+      </widget>
+     </item>
+     <item row="0" column="1">
+      <widget class="caLineEdit" name="localTimestamp">
+       <property name="minimumSize"><size><width>120</width><height>24</height></size></property>
+       <property name="channel"><string notr="true">internal://$(P=scriptTimestamp):LOCAL</string></property>
+       <property name="readOnly"><bool>true</bool></property>
+      </widget>
+     </item>
+     <item row="1" column="0">
+      <widget class="QLabel" name="utcLabel">
+       <property name="text"><string>UTC</string></property>
+      </widget>
+     </item>
+     <item row="1" column="1">
+      <widget class="caLineEdit" name="utcTimestamp">
+       <property name="minimumSize"><size><width>120</width><height>24</height></size></property>
+       <property name="channel"><string notr="true">internal://$(P=scriptTimestamp):UTC</string></property>
+       <property name="readOnly"><bool>true</bool></property>
+      </widget>
+     </item>
+     <item row="2" column="0">
+      <widget class="QLabel" name="previousLabel">
+       <property name="text"><string>Previous UTC</string></property>
+      </widget>
+     </item>
+     <item row="2" column="1">
+      <widget class="caLineEdit" name="previousTimestamp">
+       <property name="minimumSize"><size><width>120</width><height>24</height></size></property>
+       <property name="channel"><string notr="true">internal://$(P=scriptTimestamp):PREVIOUS</string></property>
+       <property name="readOnly"><bool>true</bool></property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
     <widget class="caScript" name="timestampScript">
-     <property name="minimumSize">
-      <size><width>0</width><height>72</height></size>
-     </property>
-     <property name="displayMode"><enum>caScript::Diagnostics</enum></property>
+     <property name="visible"><bool>false</bool></property>
      <property name="executionMode"><enum>caScript::Constant</enum></property>
-     <property name="triggerMode"><enum>caScript::Manual</enum></property>
+     <property name="triggerMode"><enum>caScript::AnyInput</enum></property>
      <property name="channels">
       <string notr="true">[{"alias":"sample","channel":"$(PV)"}]</string>
+     </property>
+     <property name="outputChannels">
+      <string notr="true">[{"alias":"utc","channel":"internal://$(P=scriptTimestamp):UTC"},{"alias":"local","channel":"internal://$(P=scriptTimestamp):LOCAL"},{"alias":"previous","channel":"internal://$(P=scriptTimestamp):PREVIOUS"}]</string>
      </property>
      <property name="script">
       <string notr="true">const timestamp = inputs.sample.getTimestamp();
 if (timestamp === null) {
-    console.log("Timestamp unavailable");
+    outputs.utc.value = "Timestamp unavailable";
+    outputs.local.value = "Timestamp unavailable";
 } else {
-    const utc = new Date(timestamp).toISOString();
-    console.log(utc + " | " + timestamp + " ms");
-}</string>
+    if (timestamp !== this.latestTimestamp) {
+        this.previousTimestamp = this.latestTimestamp;
+        this.latestTimestamp = timestamp;
+    }
+    const date = new Date(timestamp);
+    const offsetMinutes = -date.getTimezoneOffset();
+    const absoluteOffset = Math.abs(offsetMinutes);
+    const pad = value => String(value).padStart(2, "0");
+    const offset = (offsetMinutes &lt; 0 ? "-" : "+")
+        + pad(Math.floor(absoluteOffset / 60)) + ":" + pad(absoluteOffset % 60);
+    const local = new Date(timestamp + offsetMinutes * 60000).toISOString().slice(0, -1) + offset;
+    outputs.utc.value = date.toISOString();
+    outputs.local.value = local + " (" + viewer.timeZone + ")";
+}
+outputs.previous.value = typeof this.previousTimestamp === "number"
+    ? new Date(this.previousTimestamp).toISOString()
+    : "No previous timestamp";</string>
      </property>
     </widget>
    </item>
@@ -59,6 +114,27 @@ if (timestamp === null) {
     </widget>
    </item>
   </layout>
+  <widget class="genSoftPV" name="utcDefinition">
+   <property name="visible"><bool>false</bool></property>
+   <property name="variable"><string notr="true">$(P=scriptTimestamp):UTC</string></property>
+   <property name="dataType"><enum>genSoftPV::String</enum></property>
+   <property name="value"><string>Timestamp unavailable</string></property>
+   <property name="persistent"><bool>false</bool></property>
+  </widget>
+  <widget class="genSoftPV" name="localDefinition">
+   <property name="visible"><bool>false</bool></property>
+   <property name="variable"><string notr="true">$(P=scriptTimestamp):LOCAL</string></property>
+   <property name="dataType"><enum>genSoftPV::String</enum></property>
+   <property name="value"><string>Timestamp unavailable</string></property>
+   <property name="persistent"><bool>false</bool></property>
+  </widget>
+  <widget class="genSoftPV" name="previousDefinition">
+   <property name="visible"><bool>false</bool></property>
+   <property name="variable"><string notr="true">$(P=scriptTimestamp):PREVIOUS</string></property>
+   <property name="dataType"><enum>genSoftPV::String</enum></property>
+   <property name="value"><string>No previous timestamp</string></property>
+   <property name="persistent"><bool>false</bool></property>
+  </widget>
  </widget>
  <customwidgets>
   <customwidget>
@@ -75,6 +151,11 @@ if (timestamp === null) {
    <class>caScript</class>
    <extends>QWidget</extends>
    <header>cascript.h</header>
+  </customwidget>
+  <customwidget>
+   <class>genSoftPV</class>
+   <extends>QLabel</extends>
+   <header>gensoftpv.h</header>
   </customwidget>
  </customwidgets>
  <resources/>

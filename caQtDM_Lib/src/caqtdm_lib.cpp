@@ -9432,8 +9432,12 @@ void CaQtDM_Lib::DisplayContextMenu(QWidget* w)
                             qint64 timestamp;
                             if (mutexKnobDataP->getChannelTimestamp(dataIndex, w, timestamp)) {
                                 const QDateTime localTime = QDateTime::fromMSecsSinceEpoch(timestamp);
-                                const QString formatted = localTime.toOffsetFromUtc(localTime.offsetFromUtc())
+                                QString formatted = localTime.toOffsetFromUtc(localTime.offsetFromUtc())
                                     .toString(Qt::ISODateWithMs);
+                                if (formatted.endsWith(QLatin1Char('Z'))) {
+                                    formatted.chop(1);
+                                    formatted.append(QStringLiteral("+00:00"));
+                                }
                                 info.append(tr("Timestamp: %1").arg(formatted));
                             } else {
                                 info.append(tr("Timestamp unavailable"));

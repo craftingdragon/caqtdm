@@ -2903,6 +2903,30 @@ has no equivalent in MEDM
    To keep state across executions, store it on the JavaScript global object,
    for example with ``globalThis`` where available.
 
+   Each run also provides ``viewer.timeZone``, the viewer's system time-zone ID
+   as a string, for example ``Europe/Zurich``. JavaScript's ``Date`` methods in
+   caScript cannot use this ID to select a time zone. Get Info uses the viewer's
+   local time zone and shows the UTC offset in effect at the sample's timestamp.
+
+   Use ``-new Date(timestamp).getTimezoneOffset()`` to get the viewer's UTC
+   offset in minutes at a sample's timestamp, including any daylight-saving
+   adjustment. For example, the following logs ``Europe/Zurich +02:00`` for a
+   summer sample in Zurich.
+
+   .. code-block:: javascript
+
+      const timestamp = inputs.sample.getTimestamp();
+      if (timestamp !== null) {
+          const minutes = -new Date(timestamp).getTimezoneOffset();
+          const absolute = Math.abs(minutes);
+          const pad = value => String(value).padStart(2, "0");
+          const offset = (minutes < 0 ? "-" : "+")
+              + pad(Math.floor(absolute / 60)) + ":" + pad(absolute % 60);
+          console.log(viewer.timeZone + " " + offset);
+      }
+
+   For the current offset in minutes, use ``-new Date().getTimezoneOffset()``.
+
    ``inputs[key]``
       Snapshot of the latest input. Scalar values are numbers or strings.
       Numeric and string waveforms are arrays, numeric matrices are arrays of

@@ -44,6 +44,7 @@
 #include <QPainter>
 #include <QApplication>
 #include <QTimer>
+#include <QTimeZone>
 #include <chrono>
 #include <condition_variable>
 #include <map>
@@ -474,6 +475,9 @@ public slots:
             return;
         }
         m_console->reset();
+        QJSValue viewer = newDictionary(m_engine);
+        viewer.setProperty(QStringLiteral("timeZone"), QString::fromUtf8(QTimeZone::systemTimeZoneId()));
+        m_engine->globalObject().setProperty(QStringLiteral("viewer"), viewer);
         const QJSValue console = m_consoleFactory.call({m_engine->newQObject(m_console)});
         QJSValue types = newDictionary(m_engine);
         const QMetaEnum typeEnum = QMetaEnum::fromType<caScript::EpicsType>();

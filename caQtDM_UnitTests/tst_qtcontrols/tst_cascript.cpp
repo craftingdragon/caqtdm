@@ -45,6 +45,7 @@
 #include <QTest>
 #include <QTimer>
 #include <QThread>
+#include <QTimeZone>
 #include <QTableWidget>
 #include <QPushButton>
 #include <QToolButton>
@@ -1317,6 +1318,22 @@ void TestCaScript::nativeTimestampLookup()
     QTRY_COMPARE(finished.count(), 3);
     QVERIFY(finished.last().first().toBool());
     QCOMPARE(requests, (QList<int>{0, 1}));
+}
+
+void TestCaScript::viewerTimeZone()
+{
+    caScript widget;
+    QSignalSpy finished(&widget, &caScript::scriptFinished);
+    QSignalSpy info(&widget, &caScript::scriptInfo);
+    widget.setScript("console.log(viewer.timeZone); viewer.timeZone = 'changed';");
+    const QString expected = QString::fromUtf8(QTimeZone::systemTimeZoneId());
+    for (int run = 1; run <= 2; ++run) {
+        widget.executeScript();
+        QTRY_COMPARE(finished.count(), run);
+        QVERIFY(finished.last().first().toBool());
+        QCOMPARE(info.count(), run);
+        QCOMPARE(info.last().first().toString(), expected);
+    }
 }
 
 void TestCaScript::nativeTimestampDeadlineAndShutdown()
