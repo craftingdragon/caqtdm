@@ -13,3 +13,18 @@ LIBS += -L$$(CAQTDM_COLLECT) -lcaQtDM_Lib
 
 CONFIG += caqtdm_rpath
 include(../../../caQtDM.pri)
+
+unix {
+    epicsLib = $$(EPICSLIB)
+    isEmpty(epicsLib): epicsLib = $$(EPICS_BASE)/lib/$$(EPICS_HOST_ARCH)
+    QMAKE_RPATHDIR += $$epicsLib
+}
+
+linux {
+    # The packaging build omits runtime paths from the shared libraries.
+    QMAKE_LFLAGS += -Wl,--disable-new-dtags
+}
+
+macos {
+    QMAKE_RPATHDIR += $$(QWTLIB)
+}
