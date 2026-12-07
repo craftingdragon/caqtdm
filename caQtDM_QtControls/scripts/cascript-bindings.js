@@ -36,6 +36,7 @@
             }
 
             const handler = create(null);
+            const proxy = new ProxyConstructor(channel, handler);
             handler.get = function (target, key, receiver) {
                 materialize(key);
                 return get(target, key, receiver);
@@ -62,7 +63,6 @@
                 return written;
             };
 
-            const proxy = new ProxyConstructor(channel, handler);
             return proxy;
         };
     }
