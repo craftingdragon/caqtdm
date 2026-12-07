@@ -61,5 +61,5 @@ void TestGps::timestampsFollowPublishedFixes()
     QVERIFY(!gps.pvGetTimestampMs(latitude, timestamp));
 }
 
-QTEST_MAIN(TestGps)
+QTEST_GUILESS_MAIN(TestGps)
 #include "tst_gps.moc"
