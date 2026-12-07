@@ -80,6 +80,7 @@ void gpsPlugin::updateInterface()
                 break;
             }
             // update some data
+            fixTimestamps.remove(index);
             kData->edata.rvalue = newValue;
             kData->edata.fieldtype = caDOUBLE;
             kData->edata.connected = true;
@@ -98,10 +99,12 @@ void gpsPlugin::positionUpdated(const QGeoPositionInfo &info)
      QMutexLocker locker(&mutex);
      if (!enable_gps_readout) return;
      if (info.isValid()){
+         const qint64 timestamp = info.timestamp().toMSecsSinceEpoch();
          foreach(int index, listOfIndexes) {
              knobData* kData = mutexknobdataP->GetMutexKnobDataPtr(index);
              if((kData != (knobData *) Q_NULLPTR) && (kData->index != -1)) {
                  QString key = kData->pv;
+                 const int previousCount = kData->edata.monitorCount;
                  if (key.compare("altitude",Qt::CaseInsensitive)==0){
                      kData->edata.monitorCount++;
                      kData->edata.rvalue= info.coordinate().altitude(); }
@@ -137,6 +140,7 @@ void gpsPlugin::positionUpdated(const QGeoPositionInfo &info)
 
 
 
+                 if (kData->edata.monitorCount != previousCount) fixTimestamps.insert(index, timestamp);
                  mutexknobdataP->SetMutexKnobData(kData->index, *kData);
                  mutexknobdataP->SetMutexKnobDataReceived(kData);
 
@@ -180,11 +184,8 @@ int gpsPlugin::initCommunicationLayer(MutexKnobData *data, MessageWindow *messag
     case Qt::PermissionStatus::Undetermined:
          qApp->requestPermission(locationPermission, this, [this](const QPermission &permission){
              if (permission.status() == Qt::PermissionStatus::Granted){
-                 QMutexLocker locker(&mutex);
-                 if (enable_gps_readout){
-                    pos_data_source = QGeoPositionInfoSource::createDefaultSource(this);
-                    if (pos_data_source) pos_data_source->startUpdates();
-                 }
+                 pos_data_source = QGeoPositionInfoSource::createDefaultSource(this);
+                 if (configurePositionSource() && enable_gps_readout) pos_data_source->startUpdates();
              } else if (messagewindowP != Q_NULLPTR){
                  messagewindowP->postMsgEvent(QtWarningMsg,(char*) "gps: location permission denied");
              }
@@ -196,24 +197,25 @@ int gpsPlugin::initCommunicationLayer(MutexKnobData *data, MessageWindow *messag
          break;
     case Qt::PermissionStatus::Granted:
          pos_data_source = QGeoPositionInfoSource::createDefaultSource(this);
-         if (pos_data_source) pos_data_source->startUpdates();
          break;
     }
 #else
     pos_data_source = QGeoPositionInfoSource::createDefaultSource(this);
 #endif
 
-      if (pos_data_source) {
-          connect(pos_data_source, SIGNAL(positionUpdated(QGeoPositionInfo)),
-                  this, SLOT(positionUpdated(QGeoPositionInfo)));
+    return configurePositionSource();
+}
 
-         pos_data_source->setUpdateInterval(500);
-         pos_data_source->setPreferredPositioningMethods(QGeoPositionInfoSource::AllPositioningMethods);
-         return true;
-      }else {
-         qCWarning(gpsLog) << "GPS could not been initialized, no default source";
-         return false;
-      }
+bool gpsPlugin::configurePositionSource()
+{
+    if (!pos_data_source) {
+        qCWarning(gpsLog) << "GPS could not be initialized, no default source";
+        return false;
+    }
+    connect(pos_data_source, &QGeoPositionInfoSource::positionUpdated, this, &gpsPlugin::positionUpdated);
+    pos_data_source->setUpdateInterval(500);
+    pos_data_source->setPreferredPositioningMethods(QGeoPositionInfoSource::AllPositioningMethods);
+    return true;
 }
 
 // caQtDM_Lib will call this routine for defining a monitor
@@ -256,11 +258,12 @@ int gpsPlugin::pvAddMonitor(int index, knobData *kData, int rate, int skip) {
 
     if (!validkey) return false;
     if(!enable_gps_readout){
-        pos_data_source->startUpdates();
         enable_gps_readout=true;
+        if (pos_data_source) pos_data_source->startUpdates();
     }
     // append device index to our internal list
     listOfIndexes.append(kData->index);
+    fixTimestamps.remove(kData->index);
     // initial values into the doubles list
     if(!listOfDoubles.contains(key)) listOfDoubles.insert(key, 0.0);
 
@@ -285,6 +288,7 @@ int gpsPlugin::pvClearMonitor(knobData *kData) {
     QString key = kData->pv;
     if(!listOfDoubles.contains(key)) listOfDoubles.remove(key);
     listOfIndexes.removeAll(kData->index);
+    fixTimestamps.remove(kData->index);
 
     return true;
 }
@@ -347,6 +351,15 @@ int gpsPlugin::pvGetTimeStamp(char *pv, char *timestamp) {
     return true;
 }
 
+bool gpsPlugin::pvGetTimestampMs(const knobData &monitor, qint64 &unixMilliseconds)
+{
+    QMutexLocker locker(&mutex);
+    const auto timestamp = fixTimestamps.constFind(monitor.index);
+    if (timestamp == fixTimestamps.cend()) return false;
+    unixMilliseconds = timestamp.value();
+    return true;
+}
+
 // caQtDM_Lib will call this routine for getting the timestamp for this monitor
 int gpsPlugin::pvGetDescription(char *pv, char *description) {
     Q_UNUSED(pv);
@@ -378,8 +391,8 @@ int gpsPlugin::pvReconnect(knobData *kData) {
     qCDebug(gpsLog) << "gpsPlugin:pvReconnect";
     if(!enable_gps_readout){
         qCDebug(gpsLog) << "gpsPlugin:startUpdates";
-        pos_data_source->startUpdates();
         enable_gps_readout=true;
+        if (pos_data_source) pos_data_source->startUpdates();
     }
 
     return true;
@@ -406,9 +419,11 @@ int gpsPlugin::TerminateIO() {
 
     if(enable_gps_readout){
         qCDebug(gpsLog) << "gpsPlugin:stopUpdates";
-        pos_data_source->stopUpdates();
         enable_gps_readout=false;
+        if (pos_data_source) pos_data_source->stopUpdates();
     }
+    QMutexLocker locker(&mutex);
+    fixTimestamps.clear();
 
     //timerValues->stop();
     //timer->stop();

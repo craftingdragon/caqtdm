@@ -72,6 +72,13 @@ public:
     virtual int pvDisconnect(knobData *kData) = 0;
     virtual int FlushIO() = 0;
     virtual int TerminateIO() = 0;
+
+    // Return a source timestamp in Unix milliseconds when the monitor has one.
+    virtual bool pvGetTimestampMs(const knobData &monitor, qint64 &unixMilliseconds) {
+        Q_UNUSED(monitor);
+        Q_UNUSED(unixMilliseconds);
+        return false;
+    }
 };
 
 QT_BEGIN_NAMESPACE

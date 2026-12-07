@@ -144,6 +144,7 @@ public:
      * @return true if the endpoint is registered (and the timestamp is set), else false
      */
     int pvGetTimeStamp(char *pv, char *timestamp);
+    bool pvGetTimestampMs(const knobData &monitor, qint64 &unixMilliseconds) override;
     /**
      * @brief Gets the OpcUa description field
      * @param pv: has the connection string
@@ -187,6 +188,8 @@ public:
     int TerminateIO();
 
 private:
+    enum class TimestampStatus { InvalidChannel, Unavailable, MissingNode, Node };
+    TimestampStatus readTimestamp(QString pv, QDateTime &value);
     enum class ConnectionState { NotConnected, Connecting, Connected };
 
     QMutex m_mutex;

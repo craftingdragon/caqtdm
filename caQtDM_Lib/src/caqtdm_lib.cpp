@@ -3613,6 +3613,15 @@ void CaQtDM_Lib::HandleWidget(QWidget *w1, QString macro, bool firstPass, bool t
         //==================================================================================================================
     } else if(caScript* scriptWidget = qobject_cast<caScript *>(w1)) {
         scriptWidget->setProperty("ObjectType", caScript_Widget);
+        scriptWidget->setTimestampLookup([lib = QPointer<CaQtDM_Lib>(this), scriptWidget](int input) -> QVariant {
+            if (!lib || !lib->AllowsUpdate) return {};
+            const QVariantList monitors = scriptWidget->property("MonitorList").toList();
+            if (input < 0 || input >= monitors.size() - 1) return {};
+            qint64 timestamp;
+            if (!lib->mutexKnobDataP->getChannelTimestamp(monitors.at(input + 1).toInt(), scriptWidget, timestamp))
+                return {};
+            return QVariant::fromValue(timestamp);
+        });
         scriptWidget->setProperty("Taken", true);
         connect(scriptWidget, &caScript::scriptInfo, this, [this, scriptWidget](const QString &info) {
             QByteArray message = tr("caScript %1: %2").arg(scriptWidget->objectName(), info).toLocal8Bit();
@@ -9377,7 +9386,6 @@ void CaQtDM_Lib::DisplayContextMenu(QWidget* w)
 
                 if((kPtr != (knobData *) Q_NULLPTR)) {
                     char asc[MAX_STRING_LENGTH] = {'\0'};
-                    char timestamp[TIMESTAMP_STRING_LENGTH] = {'\0'};
                     char description[MAX_STRING_LENGTH] = {'\0'};
                     info.append("<br>");
                     info.append(kPtr->pv);
@@ -9420,15 +9428,16 @@ void CaQtDM_Lib::DisplayContextMenu(QWidget* w)
                                 }
                             }
                             info.append(description);
-                            info.append("<br>"); // for Timestamp
-                            if(plugininterface != (ControlsInterface *) Q_NULLPTR) {
-                                if(!plugininterface->pvGetTimeStamp(kPtr, timestamp)) plugininterface->pvGetTimeStamp(kPtr->pv, timestamp);
+                            info.append("<br>");
+                            qint64 timestamp;
+                            if (mutexKnobDataP->getChannelTimestamp(dataIndex, w, timestamp)) {
+                                const QDateTime localTime = QDateTime::fromMSecsSinceEpoch(timestamp);
+                                const QString formatted = localTime.toOffsetFromUtc(localTime.offsetFromUtc())
+                                    .toString(Qt::ISODateWithMs);
+                                info.append(tr("Timestamp: %1").arg(formatted));
+                            } else {
+                                info.append(tr("Timestamp unavailable"));
                             }
-#if QT_VERSION > 0x050000
-                            info.append(QString(timestamp).toHtmlEscaped());
-#else
-                            info.append(Qt::escape(timestamp));
-#endif
                         }
                         info.append("<br>Type: ");
                         info.append(caTypeStr[kPtr->edata.fieldtype]);

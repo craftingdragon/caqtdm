@@ -44,6 +44,8 @@ private slots:
     void scriptAndInputsSurviveUiFileRoundTrip();
     void executionModesRespectConnectionFreshness();
     void constantModeAllowsMissingInputs();
+    void nativeTimestampLookup();
+    void nativeTimestampDeadlineAndShutdown();
     void monitorTriggerPolicies_data();
     void monitorTriggerPolicies();
     void periodicTriggerRespectsMode_data();

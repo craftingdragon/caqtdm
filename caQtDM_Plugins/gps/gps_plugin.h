@@ -27,6 +27,7 @@
 
 #include <QObject>
 #include <QMap>
+#include <QHash>
 #include <QMutex>
 #include <QList>
 #include <QTimer>
@@ -55,6 +56,7 @@ public:
     int pvSetValue(char *pv, double rdata, int32_t idata, char *sdata, char *object, char *errmess, int forceType);
     int pvSetWave(char *pv, float *fdata, double *ddata, int16_t *data16, int32_t *data32, char *sdata, int nelm, char *object, char *errmess);
     int pvGetTimeStamp(char *pv, char *timestamp);
+    bool pvGetTimestampMs(const knobData &monitor, qint64 &unixMilliseconds) override;
     int pvGetDescription(char *pv, char *description);
     int pvClearEvent(void * ptr);
     int pvAddEvent(void * ptr);
@@ -71,15 +73,17 @@ private slots:
     void positionUpdated(const QGeoPositionInfo &info);
 
 private:
+    bool configurePositionSource();
     QMutex mutex;
     bool enable_gps_readout;
     MutexKnobData *mutexknobdataP;
     MessageWindow *messagewindowP;
     QMap<QString, double> listOfDoubles;
     QList<int> listOfIndexes;
+    QHash<int, qint64> fixTimestamps;
     double initValue;
     QTimer *timerValues;
-    QGeoPositionInfoSource *pos_data_source;
+    QGeoPositionInfoSource *pos_data_source = nullptr;
     QGeoCoordinate distancedata;
 
 

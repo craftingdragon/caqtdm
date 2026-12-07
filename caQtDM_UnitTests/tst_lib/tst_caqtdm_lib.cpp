@@ -43,6 +43,34 @@
 #include <cfloat>
 #include <climits>
 
+class TimestampProbe : public ControlsInterface
+{
+public:
+    int reads = 0;
+    bool pvGetTimestampMs(const knobData &, qint64 &timestamp) override
+    {
+        ++reads;
+        timestamp = 1700000000123LL;
+        return true;
+    }
+
+    QString pluginName() override { return QStringLiteral("timestampProbe"); }
+    int initCommunicationLayer(MutexKnobData *, MessageWindow *, QMap<QString, QString>) override { return 0; }
+    int pvAddMonitor(int, knobData *, int, int) override { return 0; }
+    int pvClearMonitor(knobData *) override { return 0; }
+    int pvFreeAllocatedData(knobData *) override { return 0; }
+    int pvSetValue(char *, double, int32_t, char *, char *, char *, int) override { return 0; }
+    int pvSetWave(char *, float *, double *, int16_t *, int32_t *, char *, int, char *, char *) override { return 0; }
+    int pvGetTimeStamp(char *, char *) override { return 0; }
+    int pvGetDescription(char *, char *) override { return 0; }
+    int pvClearEvent(void *) override { return 0; }
+    int pvAddEvent(void *) override { return 0; }
+    int pvReconnect(knobData *) override { return 0; }
+    int pvDisconnect(knobData *) override { return 0; }
+    int FlushIO() override { return 0; }
+    int TerminateIO() override { return 0; }
+};
+
 class WaveWriteProbe : public InternalPlugin
 {
 public:
@@ -1421,6 +1449,43 @@ void TestCaQtDM_Lib::scriptReceivesMetadata()
     }
     QCOMPARE(QString::fromLatin1(input->edata.units), QStringLiteral("V"));
     QCOMPARE(input->edata.dim[0], matrix ? 2 : 0);
+}
+
+void TestCaQtDM_Lib::nativeTimestampUsesOwnedConnectedMonitor()
+{
+    TimestampProbe plugin;
+    caScript script(m_parentAS);
+    script.setInputChannels({{"test", "sample"}});
+    m_caQtDM_Lib->HandleWidget(&script, "", false, false);
+    const int index = script.property("MonitorList").toList().at(1).toInt();
+    QVERIFY(index >= 0);
+    knobData monitor = m_mutexKnobData->GetMutexKnobData(index);
+    monitor.pluginInterface = static_cast<ControlsInterface *>(&plugin);
+    monitor.edata.connected = true;
+    m_mutexKnobData->SetMutexKnobData(index, monitor);
+
+    QSignalSpy finished(&script, &caScript::scriptFinished);
+    script.setScript("if (inputs.sample.getTimestamp() !== 1700000000123) throw Error('Native lookup failed');");
+    script.executeScript();
+    QTRY_COMPARE(finished.count(), 1);
+    QVERIFY(finished.last().first().toBool());
+    QCOMPARE(plugin.reads, 1);
+
+    qint64 timestamp = 0;
+    QVERIFY(!m_mutexKnobData->getChannelTimestamp(index, m_parentAS, timestamp));
+    monitor.soft = true;
+    m_mutexKnobData->SetMutexKnobData(index, monitor);
+    QVERIFY(!m_mutexKnobData->getChannelTimestamp(index, &script, timestamp));
+    monitor.soft = false;
+    monitor.edata.connected = false;
+    m_mutexKnobData->SetMutexKnobData(index, monitor);
+    script.setScript("if (inputs.sample.getTimestamp() !== null) throw Error('Disconnected lookup');");
+    script.executeScript();
+    QTRY_COMPARE(finished.count(), 2);
+    QVERIFY(finished.last().first().toBool());
+    QCOMPARE(plugin.reads, 1);
+    monitor.pluginInterface = nullptr;
+    m_mutexKnobData->SetMutexKnobData(index, monitor);
 }
 
 void TestCaQtDM_Lib::scriptReceivesConnectionAndAccessChanges()

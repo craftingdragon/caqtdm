@@ -47,6 +47,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <cmath>
@@ -347,13 +348,21 @@ class CaScriptWorker : public QObject
 {
     Q_OBJECT
 
+    struct TimestampRequest {
+        std::mutex mutex;
+        std::condition_variable changed;
+        QVariant value;
+        bool done = false;
+        bool cancelled = false;
+    };
+
 public:
     enum class WaveformError {
         Empty = 1, TooLong, MissingSample, AccessorSample, NonNumericSample, NonFiniteSample
     };
     Q_ENUM(WaveformError)
 
-    CaScriptWorker() : m_console(new CaScriptConsole(this))
+    explicit CaScriptWorker(caScript *owner) : m_owner(owner), m_console(new CaScriptConsole(this))
     {
         connect(m_console, &CaScriptConsole::message, this, &CaScriptWorker::message);
     }
@@ -368,9 +377,57 @@ public:
     {
         QMutexLocker lock(&m_mutex);
         m_stopping = true;
+        if (m_timestampRequest) {
+            std::lock_guard<std::mutex> lock(m_timestampRequest->mutex);
+            m_timestampRequest->cancelled = true;
+            m_timestampRequest->changed.notify_one();
+        }
         if (m_engine) {
             m_engine->setInterrupted(true);
         }
+    }
+
+    Q_INVOKABLE QJSValue lookupTimestamp(int input, double run)
+    {
+        const QJSValue unavailable(QJSValue::NullValue);
+        if (run != m_timestampRun || ScriptClock::now() >= m_deadline) return unavailable;
+
+        const auto request = std::make_shared<TimestampRequest>();
+        {
+            QMutexLocker lock(&m_mutex);
+            if (m_stopping || !m_active) return unavailable;
+            m_timestampRequest = request;
+        }
+        const auto deadline = m_deadline;
+        caScript *owner = m_owner;
+        const bool queued = QMetaObject::invokeMethod(owner, [owner, input, request, deadline] {
+            {
+                std::lock_guard<std::mutex> lock(request->mutex);
+                if (request->cancelled || ScriptClock::now() >= deadline) return;
+            }
+            const auto lookup = owner->m_timestampLookup;
+            const QVariant value = lookup ? lookup(input) : QVariant();
+            std::lock_guard<std::mutex> lock(request->mutex);
+            if (request->cancelled || ScriptClock::now() >= deadline) return;
+            request->value = value;
+            request->done = true;
+            request->changed.notify_one();
+        }, Qt::QueuedConnection);
+
+        QVariant result;
+        {
+            std::unique_lock<std::mutex> lock(request->mutex);
+            if (queued) request->changed.wait_until(lock, deadline, [&] {
+                return request->done || request->cancelled;
+            });
+            if (request->done && !request->cancelled) result = request->value;
+            request->cancelled = true;
+        }
+        {
+            QMutexLocker lock(&m_mutex);
+            m_timestampRequest.reset();
+        }
+        return result.isValid() ? QJSValue(result.toDouble()) : unavailable;
     }
 
 public slots:
@@ -379,6 +436,7 @@ public slots:
         const auto started = ScriptClock::now();
         const auto deadline = started + timeoutAfter;
         m_deadline = deadline;
+        ++m_timestampRun;
         {
             QMutexLocker lock(&m_mutex);
             if (m_stopping) return;
@@ -423,13 +481,16 @@ public slots:
             types.setProperty(QString::fromLatin1(typeEnum.key(i)), typeEnum.value(i));
         }
         QJSValue scriptInputs = newDictionary(m_engine);
+        const QJSValue timestampWorker = m_engine->newQObject(this);
         for (auto it = inputs.constBegin(); it != inputs.constEnd(); ++it) {
             if (ScriptClock::now() >= deadline) {
                 complete(false, {}, {});
                 return;
             }
-            const QVariantMap channel = it.value().toMap();
+            QVariantMap channel = it.value().toMap();
+            const int inputIndex = channel.take(QStringLiteral("timestampInputIndex")).toInt();
             QJSValue scriptChannel = newDictionary(m_engine);
+            m_addTimestampLookup.call({scriptChannel, timestampWorker, QJSValue(inputIndex), QJSValue(m_timestampRun)});
             QJSValue numericSnapshot;
             for (auto property = channel.constBegin(); property != channel.constEnd(); ++property) {
                 const QVariant &value = property.value();
@@ -641,13 +702,18 @@ private:
         m_float64Snapshot = bindings.property(QStringLiteral("float64Snapshot"));
         m_waveformSnapshot = bindings.property(QStringLiteral("waveformSnapshot"));
         m_runScript = bindings.property(QStringLiteral("runScript"));
+        m_addTimestampLookup = bindings.property(QStringLiteral("addTimestampLookup"));
         return m_runScript.isCallable() ? QString() : tr("Cannot initialize caScript bindings.");
     }
 
+    caScript *m_owner;
     CaScriptConsole *m_console;
     QMutex m_mutex;
     QJSEngine *m_engine = nullptr;
     QJSValue m_runScript;
+    QJSValue m_addTimestampLookup;
+    double m_timestampRun = 0;
+    std::shared_ptr<TimestampRequest> m_timestampRequest;
     QJSValue m_waveformErrors;
     QJSValue m_waveformSnapshot;
     QJSValue m_bufferSize;
@@ -723,7 +789,7 @@ void caScript::executeScript()
 
     if (!m_executionThread) {
         m_executionThread = new QThread(this);
-        m_worker = new CaScriptWorker;
+        m_worker = new CaScriptWorker(this);
         m_worker->moveToThread(m_executionThread);
         connect(m_executionThread, &QThread::finished, m_worker, &QObject::deleteLater);
         connect(m_worker, &CaScriptWorker::message, this, [this](int level, const QString &text) {
@@ -761,6 +827,7 @@ void caScript::executeScript()
     for (int i = 0; i < m_inputChannels.size(); ++i) {
         const InputChannel &input = m_inputChannels.at(i);
         QVariantMap channel = m_inputMetadata.value(i);
+        channel.insert(QStringLiteral("timestampInputIndex"), i);
         if (m_inputValues.contains(i)) {
             channel.insert(QStringLiteral("value"), m_inputValues.value(i));
         }
@@ -779,6 +846,11 @@ void caScript::executeScript()
     QMetaObject::invokeMethod(m_worker, "execute", Qt::QueuedConnection,
                               Q_ARG(QString, m_script), Q_ARG(QVariantMap, snapshot),
                               Q_ARG(QVariantMap, outputs));
+}
+
+void caScript::setTimestampLookup(std::function<QVariant(int)> lookup)
+{
+    m_timestampLookup = std::move(lookup);
 }
 
 void caScript::updateInputSample(int index, const QVariantMap &metadata, const QVariant &value,

@@ -75,7 +75,8 @@ typedef std::shared_ptr<epics::pvAccess::ChannelProvider> PVAChannelProviderPtr;
 
 }}}
 
-class Q_DECL_EXPORT Epics4Plugin : public QObject, ControlsInterface, public std::enable_shared_from_this<Epics4Plugin>
+class Q_DECL_EXPORT Epics4Plugin : public QObject, ControlsInterface,
+                                  public std::enable_shared_from_this<Epics4Plugin>
 {
     Q_OBJECT
     Q_INTERFACES(ControlsInterface)
@@ -109,6 +110,7 @@ public:
     bool pvSetValue(knobData *kData, double rdata, int32_t idata, char *sdata, char *object, char *errmess, int forceType);
     bool pvSetWave(knobData *kData, float *fdata, double *ddata, int16_t *data16, int32_t *data32, char *sdata, int nelm, char *object, char *errmess);
     bool pvGetTimeStamp(knobData *kData, char *timestamp);
+    bool pvGetTimestampMs(const knobData &monitor, qint64 &unixMilliseconds) override;
     bool pvGetDescription(knobData *kData, char *description);
     int pvClearEvent(void * ptr);
     int pvAddEvent(void * ptr);

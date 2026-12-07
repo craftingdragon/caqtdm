@@ -2916,6 +2916,18 @@ has no equivalent in MEDM
       warning, and control limits. Enum inputs expose a numeric ``value`` and,
       when available, ``label`` and ``enumStrings``.
 
+      ``inputs[key].getTimestamp()`` requests the plugin's current native
+      timestamp as Unix milliseconds. EPICS Channel Access reads the IOC,
+      EPICS PV Access uses the cached source timestamp, OPC UA uses the
+      cached server timestamp, and GPS uses the fix time for the latest value.
+      The method returns ``null`` for disconnected
+      inputs or when the plugin has no native timestamp. The result may
+      describe a newer update than ``inputs[key].value``. A lookup counts
+      toward the script execution deadline. **Get Info** uses the same
+      timestamp source and displays it in the viewer's local time as ISO 8601
+      with milliseconds and a UTC offset. Connected plugin channels without a native timestamp show
+      **Timestamp unavailable**.
+
       Text values use UTF-8 display decoding. An IOC can send Latin-1 or
       UTF-8. Choose ``inputs[key].fromLatin1()`` or
       ``inputs[key].fromUtf8()`` to decode the original bytes. When present,

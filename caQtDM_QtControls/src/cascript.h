@@ -35,6 +35,7 @@
 #include <QVariantMap>
 #include <QWidget>
 #include <qtcontrols_global.h>
+#include <functional>
 
 class CaScriptWorker;
 class QThread;
@@ -120,6 +121,7 @@ public:
     void updateInputSample(int index, const QVariantMap &metadata, const QVariant &value,
                            const QVariant &rawBytes = QVariant());
     void updateNumericInputSample(int index, const QVariantMap &metadata, const QByteArray &bytes);
+    void setTimestampLookup(std::function<QVariant(int)> lookup);
 
     static QStringList validateInputChannels(const QList<InputChannel> &inputs);
 
@@ -143,6 +145,8 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
+    friend class CaScriptWorker;
+    std::function<QVariant(int)> m_timestampLookup;
     DisplayMode m_displayMode = Hidden;
     QString m_lastOutputText;
     QString m_statusText = tr("Idle");

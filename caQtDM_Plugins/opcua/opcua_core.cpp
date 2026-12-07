@@ -1060,15 +1060,15 @@ QString OpcUaCore::getDescription(const QString &nodeId) const
     return node->attribute(QOpcUa::NodeAttribute::Description).value<QOpcUaLocalizedText>().text();
 }
 
-QString OpcUaCore::getTimestamp(const QString &nodeId) const
+QDateTime OpcUaCore::getTimestamp(const QString &nodeId, bool &nodeFound) const
 {
-    QOpcUaNode *node = m_subscriptionNodes[nodeId];
+    QOpcUaNode *node = m_subscriptionNodes.value(nodeId);
+    nodeFound = node != nullptr;
     if (!node) {
         qCCritical(opcuaLog) << "Node is null";
-        return "Node is null";
+        return {};
     }
-    QDateTime timestamp = node->serverTimestamp(QOpcUa::NodeAttribute::Value);
-    return "Timestamp: " + timestamp.toString("MMM dd, yyyy HH:mm:ss.zzz");
+    return node->serverTimestamp(QOpcUa::NodeAttribute::Value);
 }
 
 void OpcUaCore::updatePasswordCredentials(const PasswordCredentials &newPasswordCredentials)

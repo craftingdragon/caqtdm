@@ -1334,29 +1334,39 @@ void ExitHandler(int sig)
 {
     printf("Exiting with signal=%d\n", sig);
 }
-int EpicsGetTimeStamp_Connected(chid ch,char *pv, char *timestamp)
+int EpicsReadTimeStamp(chid ch, const char *pv, epicsTimeStamp *stamp, int *waitFailed)
 {
-    int status= ECA_NORMAL;
     struct dbr_time_string ctrlS;
-    char tsString[32];
-    timestamp[0] = '\0';
+    *waitFailed = 0;
 
     if (ca_state(ch) != cs_conn) {
         C_postMsgEvent(messageWindowPtr, 1, vaPrintf("pv (%s) is not connected\n", pv));
-        return status;
+        return ECA_DISCONN;
     }
 
-    status = ca_get(DBR_TIME_STRING, ch, &ctrlS);
+    int status = ca_get(DBR_TIME_STRING, ch, &ctrlS);
     if (status != ECA_NORMAL) {
         C_postMsgEvent(messageWindowPtr, 1, vaPrintf("get pv (%s) %s\n", pv, ca_message (status)));
         return status;
     }
 
     status = ca_pend_io(CA_TIMEOUT/2);
+    if (status == ECA_NORMAL) *stamp = ctrlS.stamp;
+    else *waitFailed = 1;
+    return status;
+}
+
+int EpicsGetTimeStamp_Connected(chid ch,char *pv, char *timestamp)
+{
+    epicsTimeStamp stamp;
+    int waitFailed;
+    timestamp[0] = '\0';
+    const int status = EpicsReadTimeStamp(ch, pv, &stamp, &waitFailed);
     if (status == ECA_NORMAL) {
-        epicsTimeToStrftime(tsString, 32, "%b %d, %Y %H:%M:%S.%09f", &ctrlS.stamp);
+        char tsString[32];
+        epicsTimeToStrftime(tsString, sizeof(tsString), "%b %d, %Y %H:%M:%S.%09f", &stamp);
         sprintf(timestamp, "TimeStamp: %s", tsString);
-    } else {
+    } else if (waitFailed) {
         strcpy(timestamp, "-timestamp timeout-");
     }
     return status;

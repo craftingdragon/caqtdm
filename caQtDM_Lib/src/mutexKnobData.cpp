@@ -24,6 +24,7 @@
  */
 
 #include "mutexKnobData.h"
+#include "controlsinterface.h"
 #include <cadef.h>
 
 #include <QObject>
@@ -425,6 +426,21 @@ knobData MutexKnobData::GetMutexKnobData(int index)
     memcpy(&kData, &KnobData[index], sizeof(knobData));
     memcpy(&kData.edata, &KnobData[index].edata, sizeof(epicsData));
     return kData;
+}
+
+bool MutexKnobData::getChannelTimestamp(int index, const QWidget *owner, qint64 &unixMilliseconds)
+{
+    knobData monitor;
+    {
+        QMutexLocker locker(&mutex);
+        if (index < 0 || index >= KnobDataArraySize) return false;
+        const knobData &stored = KnobData[index];
+        if (stored.index != index || stored.dispW != owner || stored.soft || !stored.edata.connected)
+            return false;
+        monitor = stored;
+    }
+    auto *plugin = static_cast<ControlsInterface *>(monitor.pluginInterface);
+    return plugin && plugin->pvGetTimestampMs(monitor, unixMilliseconds);
 }
 
 extern "C" MutexKnobData* C_GetMutexKnobData(MutexKnobData* p, int indx, knobData *data)

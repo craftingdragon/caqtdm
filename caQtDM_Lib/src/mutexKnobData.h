@@ -65,6 +65,7 @@ public:
     void DataUnlock(knobData *kData);
 
     knobData GetMutexKnobData(int indx);
+    bool getChannelTimestamp(int index, const QWidget *owner, qint64 &unixMilliseconds);
     knobData *GetMutexKnobDataPtr(int indx);
     void SetMutexKnobData(int indx, knobData data);
     int GetMutexKnobDataIndex();

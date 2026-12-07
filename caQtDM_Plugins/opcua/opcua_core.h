@@ -28,6 +28,7 @@
 
 #include <QMutexLocker>
 #include <QObject>
+#include <QDateTime>
 #include <QUrl>
 #include <QtOpcUa/QOpcUaAddReferenceItem>
 #include <QtOpcUa/QOpcUaBrowseRequest>
@@ -146,7 +147,7 @@ public:
      * @param nodeId: nodeId to get the timestamp for
      * @return Timestamp with date and time, millisecond-precision
      */
-    QString getTimestamp(const QString &nodeId) const;
+    QDateTime getTimestamp(const QString &nodeId, bool &nodeFound) const;
 
     /**
      * @brief Updates the given credentials and restarts the connection for all nodes handled by this core

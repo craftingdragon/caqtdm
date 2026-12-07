@@ -183,6 +183,19 @@ int Epics3Plugin::pvGetTimeStamp(char *pv, char *timestamp) {
     return EpicsGetTimeStamp(pv, timestamp);
 }
 
+bool Epics3Plugin::pvGetTimestampMs(const knobData &monitor, qint64 &unixMilliseconds)
+{
+    const auto *info = static_cast<const connectInfo *>(monitor.edata.info);
+    if (!info || !info->ch) return false;
+    epicsTimeStamp stamp;
+    int waitFailed;
+    if (EpicsReadTimeStamp(info->ch, monitor.pv, &stamp, &waitFailed) != ECA_NORMAL
+        || (stamp.secPastEpoch == 0 && stamp.nsec == 0)) return false;
+    unixMilliseconds = (qint64(stamp.secPastEpoch) + POSIX_TIME_AT_EPICS_EPOCH) * 1000
+        + stamp.nsec / 1000000;
+    return true;
+}
+
 int Epics3Plugin::pvGetDescription(char *pv, char *description) {
     qCDebug(epics3Log) << "Epics3Plugin:pvGetDescription";
     return EpicsGetDescription(pv, description);

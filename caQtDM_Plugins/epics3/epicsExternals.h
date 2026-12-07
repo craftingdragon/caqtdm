@@ -29,6 +29,7 @@
 #include "caQtDM_Lib_global.h"
 #include <stdint.h>
 #include <cadef.h>
+#include <epicsTime.h>
 #include "knobDefines.h"
 #include "knobData.h"
 
@@ -43,6 +44,7 @@ int EpicsSetValue(char *pv, double rdata, int32_t idata, char *sdata, char *obje
 int EpicsSetWave_Connected(chid ch,char *pv, float *fdata, double *ddata, int16_t *data16, int32_t *data32, char *sdata, int nelm, char *object, char *errmess);
 int EpicsSetWave(char *pv, float *fdata, double *ddata, int16_t *data16, int32_t *data32, char *sdata, int nelm, char *object, char *errmess);
 int EpicsGetTimeStamp_Connected(chid ch,char *pv, char *timestamp);
+int EpicsReadTimeStamp(chid ch, const char *pv, epicsTimeStamp *stamp, int *waitFailed);
 int EpicsGetTimeStamp(char *pv, char *timestamp);
 int EpicsGetDescription(char *pv, char *description);
 void clearEvent(void * ptr);

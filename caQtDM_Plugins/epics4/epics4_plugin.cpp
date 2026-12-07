@@ -195,6 +195,7 @@ private:
     shared_vector<const string> choices;
     TimeStamp timeStamp;
     bool gotTimeStamp;
+    Mutex timeStampMutex;
     string description;
     Mutex mutex;
     PVAGetFieldRequesterPtr pvaGetFieldRequester;
@@ -280,6 +281,7 @@ public:
             int16_t *data16, int32_t *data32,
             char *sdata, int nelm);
     bool getTimeStamp(char *timestamp);
+    bool getTimeStamp(TimeStamp &stamp);
     bool getDescription(char *timestamp);
 };
 
@@ -883,6 +885,7 @@ void PVAInterface::monitorEvent(MonitorPtr const & monitor)
             PVFieldPtr pvTimeField = pvStructure->getSubField<PVStructure>("timeStamp");
             PVTimeStamp pvTimeStamp;
             if(pvTimeField && pvTimeStamp.attach(pvTimeField)) {
+                Lock lock(timeStampMutex);
                 pvTimeStamp.get(timeStamp);
                 gotTimeStamp = true;
             }
@@ -1791,24 +1794,33 @@ bool PVAInterface::setArrayValue(
     return true;
 }
 
+bool PVAInterface::getTimeStamp(TimeStamp &stamp)
+{
+    Lock lock(timeStampMutex);
+    if(!gotTimeStamp) return false;
+    stamp = timeStamp;
+    return true;
+}
+
 bool PVAInterface::getTimeStamp(char *buf)
 {
-    if(!gotTimeStamp) return false;
+    TimeStamp stamp;
+    if (!getTimeStamp(stamp)) return false;
     // never processed record, same text as the epics3 plugin
-    if(timeStamp.getSecondsPastEpoch() <= (int64) POSIX_TIME_AT_EPICS_EPOCH) {
+    if(stamp.getSecondsPastEpoch() <= (int64) POSIX_TIME_AT_EPICS_EPOCH) {
         qstrncpy(buf, "TimeStamp: <undefined>", TIMESTAMP_STRING_LENGTH);
         return true;
     }
     time_t tt;
-    timeStamp.toTime_t(tt);
+    stamp.toTime_t(tt);
     struct tm ctm;
     memcpy(&ctm,localtime(&tt),sizeof(struct tm));
     char tsString[32];
     strftime(tsString,32,"%b %d, %Y %H:%M:%S",&ctm);
     // same line format as the epics3 plugin
-    int len = snprintf(buf,TIMESTAMP_STRING_LENGTH,"TimeStamp: %s.%09d",tsString,timeStamp.getNanoseconds());
-    if(timeStamp.getUserTag() != 0 && len > 0 && len < TIMESTAMP_STRING_LENGTH)
-        snprintf(buf + len,TIMESTAMP_STRING_LENGTH - len," tag %d",timeStamp.getUserTag());
+    int len = snprintf(buf,TIMESTAMP_STRING_LENGTH,"TimeStamp: %s.%09d",tsString,stamp.getNanoseconds());
+    if(stamp.getUserTag() != 0 && len > 0 && len < TIMESTAMP_STRING_LENGTH)
+        snprintf(buf + len,TIMESTAMP_STRING_LENGTH - len," tag %d",stamp.getUserTag());
     return true;
 }
 
@@ -2031,6 +2043,16 @@ bool Epics4Plugin::pvGetTimeStamp(knobData *kData, char *timestamp) {
         return false;
     }
     pvaInterface->getTimeStamp(timestamp);
+    return true;
+}
+
+bool Epics4Plugin::pvGetTimestampMs(const knobData &monitor, qint64 &unixMilliseconds)
+{
+    const auto pvaInterface = interfaceOf(monitor.edata.info);
+    TimeStamp stamp;
+    if (!pvaInterface || !pvaInterface->getTimeStamp(stamp)
+        || stamp.getSecondsPastEpoch() <= (int64) POSIX_TIME_AT_EPICS_EPOCH) return false;
+    unixMilliseconds = qint64(stamp.getSecondsPastEpoch()) * 1000 + stamp.getNanoseconds() / 1000000;
     return true;
 }
 

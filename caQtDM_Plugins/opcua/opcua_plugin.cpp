@@ -721,34 +721,54 @@ int OPCUAPlugin::pvSetWave(char *pv,
 
 int OPCUAPlugin::pvGetTimeStamp(char *pv, char *timestamp)
 {
-    Q_UNUSED(pv);
-    QString rawPV = QString::fromUtf8(pv);
+    QDateTime value;
+    QString info;
+    switch (readTimestamp(QString::fromUtf8(pv), value)) {
+    case TimestampStatus::InvalidChannel: return false;
+    case TimestampStatus::Unavailable: info = QStringLiteral("Timestamp: N/A"); break;
+    case TimestampStatus::MissingNode: info = QStringLiteral("Node is null"); break;
+    case TimestampStatus::Node: info = "Timestamp: " + value.toString("MMM dd, yyyy HH:mm:ss.zzz"); break;
+    }
+    qstrncpy(timestamp, info.toUtf8().constData(), TIMESTAMP_STRING_LENGTH);
+    return true;
+}
+
+bool OPCUAPlugin::pvGetTimestampMs(const knobData &monitor, qint64 &unixMilliseconds)
+{
+    QDateTime value;
+    if (readTimestamp(QString::fromUtf8(monitor.pv), value) != TimestampStatus::Node || !value.isValid())
+        return false;
+    unixMilliseconds = value.toMSecsSinceEpoch();
+    return true;
+}
+
+OPCUAPlugin::TimestampStatus OPCUAPlugin::readTimestamp(QString rawPV, QDateTime &value)
+{
     if (rawPV.endsWith(".FTVL") || rawPV.endsWith(".NELM")) {
         rawPV.remove(rawPV.length() - 5, 5);
     } else if (isGeneralUsernamePassword(rawPV) || isSpecificUsernamePassword(rawPV)
                || isPemPassword(rawPV)) {
-        qstrncpy(timestamp, "Timestamp: N/A", MAX_STRING_LENGTH);
-        return true;
+        return TimestampStatus::Unavailable;
     }
 
     QString endpoint, nodeId;
     if (!resolveConnectionString(rawPV.toUtf8().data(), endpoint, nodeId)) {
-        return false;
+        return TimestampStatus::InvalidChannel;
     }
 
     if (m_cores.contains(endpoint)) {
         auto &core = m_cores[endpoint];
-        QString nodeTimestamp = core->getTimestamp(nodeId);
-        qstrncpy(timestamp, nodeTimestamp.toUtf8().data(), MAX_STRING_LENGTH);
+        bool nodeFound;
+        value = core->getTimestamp(nodeId, nodeFound);
+        return nodeFound ? TimestampStatus::Node : TimestampStatus::MissingNode;
     } else {
         if (m_messageWindowP) {
             QString msg = "[pvGetTimeStamp]: endpoint not configured: " + endpoint;
             m_messageWindowP->postMsgEvent(QtCriticalMsg, msg.toUtf8().data());
         }
-        return false;
+        return TimestampStatus::InvalidChannel;
     }
 
-    return true;
 }
 
 int OPCUAPlugin::pvGetDescription(char *pv, char *description)

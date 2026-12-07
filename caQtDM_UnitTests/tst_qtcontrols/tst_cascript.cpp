@@ -1288,6 +1288,70 @@ void TestCaScript::constantModeAllowsMissingInputs()
     QVERIFY(finished.last().first().toBool());
 }
 
+void TestCaScript::nativeTimestampLookup()
+{
+    caScript widget;
+    widget.setInputChannels({{"first", "z"}, {"second", "a"}});
+    QList<int> requests;
+    widget.setTimestampLookup([&](int input) -> QVariant {
+        requests.append(input);
+        return input == 0 ? QVariant::fromValue(qint64(1700000000123LL)) : QVariant();
+    });
+    QSignalSpy finished(&widget, &caScript::scriptFinished);
+    widget.setScript("if (typeof inputs.z.getTimestamp !== 'function') throw Error('Missing function');");
+    widget.executeScript();
+    QTRY_COMPARE(finished.count(), 1);
+    QVERIFY(finished.last().first().toBool());
+    QVERIFY(requests.isEmpty());
+
+    widget.setScript("this.oldLookup = inputs.z.getTimestamp;"
+                     "if (inputs.z.getTimestamp() !== 1700000000123 || inputs.a.getTimestamp() !== null)"
+                     " throw Error('Incorrect timestamp result');");
+    widget.executeScript();
+    QTRY_COMPARE(finished.count(), 2);
+    QVERIFY(finished.last().first().toBool());
+    QCOMPARE(requests, (QList<int>{0, 1}));
+
+    widget.setScript("if (this.oldLookup() !== null) throw Error('Stale lookup');");
+    widget.executeScript();
+    QTRY_COMPARE(finished.count(), 3);
+    QVERIFY(finished.last().first().toBool());
+    QCOMPARE(requests, (QList<int>{0, 1}));
+}
+
+void TestCaScript::nativeTimestampDeadlineAndShutdown()
+{
+    caScript widget;
+    widget.setInputChannels({{"source", "pv"}});
+    widget.setScript("inputs.pv.getTimestamp();");
+    widget.setTimestampLookup([](int) {
+        QThread::msleep(1100);
+        return QVariant::fromValue(qint64(1));
+    });
+    QSignalSpy finished(&widget, &caScript::scriptFinished);
+    widget.executeScript();
+    QTRY_COMPARE(finished.count(), 1);
+    QVERIFY(!finished.last().first().toBool());
+
+    widget.setTimestampLookup([](int) { return QVariant::fromValue(qint64(2)); });
+    widget.setScript("if (inputs.pv.getTimestamp() !== 2) throw Error('Late timestamp');");
+    widget.executeScript();
+    QTRY_COMPARE(finished.count(), 2);
+    QVERIFY(finished.last().first().toBool());
+
+    auto *closing = new caScript;
+    closing->setInputChannels({{"source", "pv"}});
+    closing->setScript("inputs.pv.getTimestamp();");
+    bool closed = false;
+    closing->setTimestampLookup([&](int) {
+        delete closing;
+        closed = true;
+        return QVariant();
+    });
+    closing->executeScript();
+    QTRY_VERIFY(closed);
+}
+
 void TestCaScript::monitorTriggerPolicies_data()
 {
     QTest::addColumn<int>("trigger");

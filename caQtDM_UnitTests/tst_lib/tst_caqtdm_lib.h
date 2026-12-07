@@ -97,6 +97,7 @@ private slots:
     void scriptReceivesMatrix();
     void scriptReceivesMetadata_data();
     void scriptReceivesMetadata();
+    void nativeTimestampUsesOwnedConnectedMonitor();
     void scriptReceivesConnectionAndAccessChanges();
 
 private:

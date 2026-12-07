@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ScriptTimestamp</class>
+ <widget class="QWidget" name="ScriptTimestamp">
+  <property name="geometry">
+   <rect><x>0</x><y>0</y><width>490</width><height>180</height></rect>
+  </property>
+  <property name="windowTitle">
+   <string>caScript native timestamp</string>
+  </property>
+  <layout class="QVBoxLayout" name="layout">
+   <item>
+    <widget class="caLabel" name="channelLabel">
+     <property name="text"><string notr="true">PV $(PV)</string></property>
+     <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="valueLayout">
+     <item>
+      <widget class="QLabel" name="valueLabel">
+       <property name="text"><string>Value</string></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="caLineEdit" name="pvValue">
+       <property name="minimumSize"><size><width>120</width><height>24</height></size></property>
+       <property name="channel"><string notr="true">$(PV)</string></property>
+       <property name="readOnly"><bool>true</bool></property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="caScript" name="timestampScript">
+     <property name="minimumSize">
+      <size><width>0</width><height>72</height></size>
+     </property>
+     <property name="displayMode"><enum>caScript::Diagnostics</enum></property>
+     <property name="executionMode"><enum>caScript::Constant</enum></property>
+     <property name="triggerMode"><enum>caScript::Manual</enum></property>
+     <property name="channels">
+      <string notr="true">[{"alias":"sample","channel":"$(PV)"}]</string>
+     </property>
+     <property name="script">
+      <string notr="true">const timestamp = inputs.sample.getTimestamp();
+if (timestamp === null) {
+    console.log("Timestamp unavailable");
+} else {
+    const utc = new Date(timestamp).toISOString();
+    console.log(utc + " | " + timestamp + " ms");
+}</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="readTimestamp">
+     <property name="text"><string>Read timestamp</string></property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <customwidgets>
+  <customwidget>
+   <class>caLabel</class>
+   <extends>QLabel</extends>
+   <header>calabel.h</header>
+  </customwidget>
+  <customwidget>
+   <class>caLineEdit</class>
+   <extends>QLineEdit</extends>
+   <header>calineedit.h</header>
+  </customwidget>
+  <customwidget>
+   <class>caScript</class>
+   <extends>QWidget</extends>
+   <header>cascript.h</header>
+  </customwidget>
+ </customwidgets>
+ <resources/>
+ <connections>
+  <connection>
+   <sender>readTimestamp</sender>
+   <signal>clicked()</signal>
+   <receiver>timestampScript</receiver>
+   <slot>executeScript()</slot>
+  </connection>
+ </connections>
+</ui>

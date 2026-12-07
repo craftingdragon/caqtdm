@@ -5,6 +5,7 @@
 | [`script_debug.ui`](script_debug.ui) | Compare all four caScript display modes without an IOC. | [Scenarios and expected results](#debug-display) |
 | `script_scalar_outputs.ui` | EPICS score × Internal factor; metadata. | [Expected values and inputs](script_scalar_outputs.md) |
 | [`script_macros.ui`](script_macros.ui) | Macro-expanded input and output bindings using only internal PVs. | [Launch and expected results](#macro-bindings) |
+| [`script_timestamp.ui`](script_timestamp.ui) | Native timestamp of a PV selected at launch. | [Launch and expected results](#native-timestamp) |
 | `script_mandelbrot.ui` | Explore the Apfelmännchen with live rendering, palettes, zoom, and pan. | [Launch and expected image](#mandelbrot) |
 | `script_median.ui` | Median and count above a threshold. | [Test data and waveform limitation](script_median.md) |
 | `script_conversions.ui` | Seven-by-seven scalar conversion matrix, decoding and array rejection in tabs. | [Inputs and expected results](script_conversions.md) |
@@ -50,6 +51,20 @@ In Qt Designer, select `macroScript` and open **Edit JavaScript**. The
 insertion menus offer `inputs.sample.value`,
 `inputs["internal://$(P):FACTOR"].value`, and
 `outputs["internal://$(P):RESULT.VAL"].value`.
+
+## Native timestamp
+
+From the repository root, pass a control-system plugin using `-cs` and a PV name
+without a plugin prefix using `-macro`.
+
+```sh
+caQtDM -cs epics3 -macro 'PV=MY:RECORD' "$PWD/caQtDM_Tests/script_timestamp.ui"
+```
+
+The panel displays the live PV value. Click **Read timestamp** to query the
+plugin timestamp and display it in UTC and Unix milliseconds. **Get Info**
+shows the same timestamp in the viewer's local time, with its UTC offset.
+Without a supported source timestamp, the panel shows **Timestamp unavailable**.
 
 ## Mandelbrot
 
