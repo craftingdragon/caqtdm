@@ -187,8 +187,6 @@ public:
     int TerminateIO();
 
 private:
-    enum class TimestampStatus { InvalidChannel, Unavailable, MissingNode, Node };
-    TimestampStatus readTimestamp(QString pv, QDateTime &value);
     enum class ConnectionState { NotConnected, Connecting, Connected };
 
     QMutex m_mutex;

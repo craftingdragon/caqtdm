@@ -112,15 +112,17 @@ char* myLimitedString (char * strng) {
     kData.edata.lower_warning_limit = (double) stsF->lower_warning_limit; \
     kData.edata.upper_warning_limit = (double) stsF->upper_warning_limit; }
 
-#define AssignEpicsValue(valx, vali, countx) { \
+#define AssignEpicsValue(valx, vali, countx, updateSample) { \
+    if (updateSample) { \
+        kData.edata.rvalue = valx; \
+        kData.edata.ivalue = vali; \
+        kData.edata.severity = stsF->severity; \
+        kData.edata.status = stsF->status; \
+        kData.edata.valueCount = countx; \
+    } \
     kData.edata.actTimeMs = C_CurrentTimeMs(); \
-    kData.edata.rvalue = valx; \
-    kData.edata.ivalue = vali; \
-    kData.edata.severity = stsF->severity; \
-    kData.edata.status = stsF->status; \
     kData.edata.accessW = ca_write_access(args.chid); \
     kData.edata.accessR = ca_read_access(args.chid); \
-    kData.edata.valueCount = countx; \
     strcpy(kData.edata.fec, myLimitedString((char*) ca_host_name(args.chid))); \
     kData.edata.monitorCount = info->event; }
 
@@ -314,7 +316,7 @@ static void dataCallback(struct event_handler_args args)
             memcpy(ptr, val_ptr, args.count *sizeof(char));
             ptr[args.count] = '\0';
 
-            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count);
+            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count, true);
 
             kData.edata.timestampValid = EpicsTimestampToUnixMs(&stsF->stamp, &kData.edata.timestampMs);
             C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
@@ -353,7 +355,7 @@ static void dataCallback(struct event_handler_args args)
                 strcat(&ptr[len], myLimitedString(val_ptr[i]));
             }
 
-            AssignEpicsValue((double) 0, (long) stsF->value, args.count);
+            AssignEpicsValue((double) 0, (long) stsF->value, args.count, true);
 
             kData.edata.timestampValid = EpicsTimestampToUnixMs(&stsF->stamp, &kData.edata.timestampMs);
             C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
@@ -368,7 +370,7 @@ static void dataCallback(struct event_handler_args args)
                          stsF->value, info->index, ca_host_name(args.chid),
                          stsF->status, (int) args.count, dbr_size_n(args.type, args.count)));
 
-            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count);
+            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count, true);
 
             kData.edata.timestampValid = EpicsTimestampToUnixMs(&stsF->stamp, &kData.edata.timestampMs);
             C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
@@ -383,7 +385,7 @@ static void dataCallback(struct event_handler_args args)
                          stsF->value, info->index, ca_host_name(args.chid),
                          stsF->status, (int) args.count, dbr_size_n(args.type, args.count)));
 
-            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count);
+            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count, true);
 
             if(numericWaveform) {
                 if((int) (args.count * sizeof(int16_t)) != kData.edata.dataSize) {
@@ -407,7 +409,7 @@ static void dataCallback(struct event_handler_args args)
                          stsF->value, info->index, ca_host_name(args.chid),
                          stsF->status, (int) args.count, dbr_size_n(args.type, args.count)));
 
-            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count);
+            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count, true);
 
             if(numericWaveform) {
                 if((int) (args.count * sizeof(int32_t)) != kData.edata.dataSize) {
@@ -431,7 +433,7 @@ static void dataCallback(struct event_handler_args args)
                          stsF->value, info->index, ca_host_name(args.chid),
                          stsF->status, (int) args.count, dbr_size_n(args.type, args.count)));
 
-            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count);
+            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count, true);
 
             if(numericWaveform) {
                 if((int) (args.count * sizeof(float)) != kData.edata.dataSize) {
@@ -454,7 +456,7 @@ static void dataCallback(struct event_handler_args args)
                          stsF->value, info->index, ca_host_name(args.chid),
                          stsF->status, (int) args.count, dbr_size_n(args.type, args.count)));
 
-            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count);
+            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count, true);
 
             if(numericWaveform) {
                 if((int) (args.count * sizeof(double)) != kData.edata.dataSize) {
@@ -502,7 +504,8 @@ static void displayCallback(struct event_handler_args args) {
 
         C_DataLock(mutexKnobdataPtr, &kData);
 
-        const epicsData previous = kData.edata;
+        // A property update may arrive after a timestamped value sample.
+        const int updateSample = !kData.edata.timestampValid;
         switch (ca_field_type(args.chid)) {
 
         case DBF_CHAR:
@@ -513,7 +516,7 @@ static void displayCallback(struct event_handler_args args) {
                          info->index, ca_host_name(args.chid),
                          stsF->status, (int) args.count, dbr_size_n(args.type, args.count)));
 
-            AssignEpicsValue((double) 0.0, (long) 0, args.count);
+            AssignEpicsValue((double) 0.0, (long) 0, args.count, updateSample);
             kData.edata.precision = 0;
             kData.edata.units[0] = '\0';
         }
@@ -527,7 +530,7 @@ static void displayCallback(struct event_handler_args args) {
                          stsF->value, info->index, ca_host_name(args.chid),
                          stsF->status, (int) args.count, dbr_size_n(args.type, args.count)));
 
-            AssignEpicsValue((double) 0.0, (long) 0, args.count);
+            AssignEpicsValue((double) 0.0, (long) 0, args.count, updateSample);
             kData.edata.precision = 0;
             kData.edata.units[0] = '\0';
         }
@@ -543,7 +546,7 @@ static void displayCallback(struct event_handler_args args) {
                          stsF->value, info->index, ca_host_name(args.chid),
                          stsF->status, (int) args.count, stsF->no_str, dbr_size_n(args.type, args.count)));
 
-            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count);
+            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count, updateSample);
             kData.edata.precision = 0;
             kData.edata.units[0] = '\0';
             kData.edata.enumCount = stsF->no_str;
@@ -578,7 +581,7 @@ static void displayCallback(struct event_handler_args args) {
                 }
                 ptr = (char*) kData.edata.dataB;
                 ptr[0] = '\0';
-                sprintf(ptr, "%ld", previous.timestampValid ? previous.ivalue : (long) stsF->value);
+                sprintf(ptr, "%ld", kData.edata.ivalue);
             }
         }
         break;
@@ -592,7 +595,7 @@ static void displayCallback(struct event_handler_args args) {
                          stsF->status, (int) args.count, dbr_size_n(args.type, args.count)));
 
             AssignEpicsData;
-            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count);
+            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count, updateSample);
             kData.edata.precision = 0;
         }
         break;
@@ -606,7 +609,7 @@ static void displayCallback(struct event_handler_args args) {
                          stsF->status, (int) args.count, dbr_size_n(args.type, args.count)));
 
             AssignEpicsData;
-            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count);
+            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count, updateSample);
             kData.edata.precision = 0;
         }
         break;
@@ -620,7 +623,7 @@ static void displayCallback(struct event_handler_args args) {
                          stsF->status, (int) args.count, dbr_size_n(args.type, args.count)));
 
             AssignEpicsData;
-            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count);
+            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count, updateSample);
             kData.edata.precision = stsF->precision;
         }
         break;
@@ -634,7 +637,7 @@ static void displayCallback(struct event_handler_args args) {
                          stsF->status, (int) args.count, dbr_size_n(args.type, args.count)));
 
             AssignEpicsData;
-            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count);
+            AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count, updateSample);
             kData.edata.precision = stsF->precision;
         }
         break;
@@ -643,15 +646,6 @@ static void displayCallback(struct event_handler_args args) {
                 C_postMsgEvent(messageWindowPtr, 2, vaPrintf("unhandled epics type (d) in displaycallback %d\n", ca_field_type(args.chid)));
 
         } // end switch
-
-        // A property update may arrive after a value sample. Keep that sample intact.
-        if (previous.timestampValid) {
-            kData.edata.rvalue = previous.rvalue;
-            kData.edata.ivalue = previous.ivalue;
-            kData.edata.valueCount = previous.valueCount;
-            kData.edata.status = previous.status;
-            kData.edata.severity = previous.severity;
-        }
 
         // when specifying zero as number of requested elements, we will get variable length arrays (zero lenght is then also considered)
         // probably will not work with older channel access gateways

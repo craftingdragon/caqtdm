@@ -68,10 +68,9 @@ void gpsPlugin::updateInterface()
 
     // go through our devices
     foreach(int index, listOfIndexes) {
-        knobData monitor = mutexknobdataP->GetMutexKnobData(index);
-        knobData *kData = &monitor;
-        if(kData->index == index) {
-            QString key = kData->pv;
+        knobData kData = mutexknobdataP->GetMutexKnobData(index);
+        if(kData.index == index) {
+            QString key = kData.pv;
 
             // find this pv in our internal double values list (assume for now we are only treating doubles)
             // and increment its value
@@ -81,14 +80,14 @@ void gpsPlugin::updateInterface()
                 break;
             }
             // update some data
-            kData->edata.timestampValid = false;
-            kData->edata.rvalue = newValue;
-            kData->edata.fieldtype = caDOUBLE;
-            kData->edata.connected = true;
-            kData->edata.accessR = true;
-            kData->edata.accessW = false;
-            kData->edata.monitorCount++;
-            mutexknobdataP->SetMutexKnobDataReceived(kData);
+            kData.edata.timestampValid = false;
+            kData.edata.rvalue = newValue;
+            kData.edata.fieldtype = caDOUBLE;
+            kData.edata.connected = true;
+            kData.edata.accessR = true;
+            kData.edata.accessW = false;
+            kData.edata.monitorCount++;
+            mutexknobdataP->SetMutexKnobDataReceived(&kData);
         }
     }
 }
@@ -101,50 +100,49 @@ void gpsPlugin::positionUpdated(const QGeoPositionInfo &info)
      if (info.isValid()){
          const qint64 timestamp = info.timestamp().toMSecsSinceEpoch();
          foreach(int index, listOfIndexes) {
-             knobData monitor = mutexknobdataP->GetMutexKnobData(index);
-             knobData *kData = &monitor;
-             if(kData->index == index) {
-                 QString key = kData->pv;
-                 const int previousCount = kData->edata.monitorCount;
+             knobData kData = mutexknobdataP->GetMutexKnobData(index);
+             if(kData.index == index) {
+                 QString key = kData.pv;
+                 const int previousCount = kData.edata.monitorCount;
                  if (key.compare("altitude",Qt::CaseInsensitive)==0){
-                     kData->edata.monitorCount++;
-                     kData->edata.rvalue= info.coordinate().altitude(); }
+                     kData.edata.monitorCount++;
+                     kData.edata.rvalue= info.coordinate().altitude(); }
                  if (key.compare("latitude",Qt::CaseInsensitive)==0){
-                     kData->edata.monitorCount++;
-                     kData->edata.rvalue= info.coordinate().latitude();}
+                     kData.edata.monitorCount++;
+                     kData.edata.rvalue= info.coordinate().latitude();}
                  if (key.compare("longitude",Qt::CaseInsensitive)==0){
-                     kData->edata.monitorCount++;
-                     kData->edata.rvalue= info.coordinate().longitude();}
+                     kData.edata.monitorCount++;
+                     kData.edata.rvalue= info.coordinate().longitude();}
                  if (key.compare("distanceTo",Qt::CaseInsensitive)==0){
-                     kData->edata.monitorCount++;
+                     kData.edata.monitorCount++;
                      const QGeoCoordinate d=distancedata;
-                     kData->edata.rvalue= info.coordinate().distanceTo(d);}
+                     kData.edata.rvalue= info.coordinate().distanceTo(d);}
                  if (key.compare("GroundSpeed",Qt::CaseInsensitive)==0)
                      if (info.hasAttribute(QGeoPositionInfo::GroundSpeed))
                      {
-                         kData->edata.monitorCount++;
-                         kData->edata.rvalue= info.attribute(QGeoPositionInfo::GroundSpeed);
+                         kData.edata.monitorCount++;
+                         kData.edata.rvalue= info.attribute(QGeoPositionInfo::GroundSpeed);
                      }
                  if (key.compare("Direction",Qt::CaseInsensitive)==0)
                      if (info.hasAttribute(QGeoPositionInfo::Direction))
                      {
-                         kData->edata.monitorCount++;
-                         kData->edata.rvalue=  info.attribute(QGeoPositionInfo::Direction);
+                         kData.edata.monitorCount++;
+                         kData.edata.rvalue=  info.attribute(QGeoPositionInfo::Direction);
                      }
                  if (key.compare("HorizontalAccuracy",Qt::CaseInsensitive)==0)
                      if (info.hasAttribute(QGeoPositionInfo::HorizontalAccuracy))
                      {
-                         kData->edata.monitorCount++;
-                         kData->edata.rvalue= info.attribute(QGeoPositionInfo::HorizontalAccuracy);
+                         kData.edata.monitorCount++;
+                         kData.edata.rvalue= info.attribute(QGeoPositionInfo::HorizontalAccuracy);
                      }
 
 
 
 
-                 if (kData->edata.monitorCount != previousCount) {
-                     kData->edata.timestampMs = timestamp;
-                     kData->edata.timestampValid = true;
-                     mutexknobdataP->SetMutexKnobDataReceived(kData);
+                 if (kData.edata.monitorCount != previousCount) {
+                     kData.edata.timestampMs = timestamp;
+                     kData.edata.timestampValid = true;
+                     mutexknobdataP->SetMutexKnobDataReceived(&kData);
                  }
 
 

@@ -724,45 +724,33 @@ int OPCUAPlugin::pvSetWave(char *pv,
 
 int OPCUAPlugin::pvGetTimeStamp(char *pv, char *timestamp)
 {
-    QDateTime value;
-    QString info;
-    switch (readTimestamp(QString::fromUtf8(pv), value)) {
-    case TimestampStatus::InvalidChannel: return false;
-    case TimestampStatus::Unavailable: info = QStringLiteral("Timestamp: N/A"); break;
-    case TimestampStatus::MissingNode: info = QStringLiteral("Node is null"); break;
-    case TimestampStatus::Node: info = "Timestamp: " + value.toString("MMM dd, yyyy HH:mm:ss.zzz"); break;
-    }
-    qstrncpy(timestamp, info.toUtf8().constData(), TIMESTAMP_STRING_LENGTH);
-    return true;
-}
-
-OPCUAPlugin::TimestampStatus OPCUAPlugin::readTimestamp(QString rawPV, QDateTime &value)
-{
+    QString rawPV = QString::fromUtf8(pv);
     if (rawPV.endsWith(".FTVL") || rawPV.endsWith(".NELM")) {
         rawPV.remove(rawPV.length() - 5, 5);
     } else if (isGeneralUsernamePassword(rawPV) || isSpecificUsernamePassword(rawPV)
                || isPemPassword(rawPV)) {
-        return TimestampStatus::Unavailable;
+        qstrncpy(timestamp, "Timestamp: N/A", TIMESTAMP_STRING_LENGTH);
+        return true;
     }
 
     QString endpoint, nodeId;
     if (!resolveConnectionString(rawPV.toUtf8().data(), endpoint, nodeId)) {
-        return TimestampStatus::InvalidChannel;
+        return false;
     }
 
     if (m_cores.contains(endpoint)) {
         auto &core = m_cores[endpoint];
-        bool nodeFound;
-        value = core->getTimestamp(nodeId, nodeFound);
-        return nodeFound ? TimestampStatus::Node : TimestampStatus::MissingNode;
+        QString nodeTimestamp = core->getTimestamp(nodeId);
+        qstrncpy(timestamp, nodeTimestamp.toUtf8().data(), TIMESTAMP_STRING_LENGTH);
     } else {
         if (m_messageWindowP) {
             QString msg = "[pvGetTimeStamp]: endpoint not configured: " + endpoint;
             m_messageWindowP->postMsgEvent(QtCriticalMsg, msg.toUtf8().data());
         }
-        return TimestampStatus::InvalidChannel;
+        return false;
     }
 
+    return true;
 }
 
 int OPCUAPlugin::pvGetDescription(char *pv, char *description)

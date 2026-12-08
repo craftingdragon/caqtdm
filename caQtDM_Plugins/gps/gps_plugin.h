@@ -27,7 +27,6 @@
 
 #include <QObject>
 #include <QMap>
-#include <QHash>
 #include <QMutex>
 #include <QList>
 #include <QTimer>

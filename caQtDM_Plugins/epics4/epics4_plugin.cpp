@@ -193,9 +193,6 @@ private:
     ConvertPtr convert;
     knobData kData;
     shared_vector<const string> choices;
-    TimeStamp timeStamp;
-    bool gotTimeStamp;
-    Mutex timeStampMutex;
     string description;
     Mutex mutex;
     PVAGetFieldRequesterPtr pvaGetFieldRequester;
@@ -280,8 +277,6 @@ public:
             float *fdata, double *ddata,
             int16_t *data16, int32_t *data32,
             char *sdata, int nelm);
-    bool getTimeStamp(char *timestamp);
-    bool getTimeStamp(TimeStamp &stamp);
     bool getDescription(char *timestamp);
 };
 
@@ -652,8 +647,7 @@ PVAInterface::PVAInterface(
       dimCols(0),
       hasDimField(false),
       callbackType(unknown_t),
-      convert(getConvert()),
-      gotTimeStamp(false)
+      convert(getConvert())
 {
     if(Epics4Plugin::getDebug()) qCDebug(::epics4Log) << "PVAInterface::PVAInterface()";
 }
@@ -886,9 +880,8 @@ void PVAInterface::monitorEvent(MonitorPtr const & monitor)
             PVTimeStamp pvTimeStamp;
             kData.edata.timestampValid = false;
             if(pvTimeField && pvTimeStamp.attach(pvTimeField)) {
-                Lock lock(timeStampMutex);
+                TimeStamp timeStamp;
                 pvTimeStamp.get(timeStamp);
-                gotTimeStamp = true;
                 if (timeStamp.getSecondsPastEpoch() > (int64) POSIX_TIME_AT_EPICS_EPOCH) {
                     kData.edata.timestampMs = qint64(timeStamp.getSecondsPastEpoch()) * 1000
                         + timeStamp.getNanoseconds() / 1000000;
@@ -1800,36 +1793,6 @@ bool PVAInterface::setArrayValue(
     return true;
 }
 
-bool PVAInterface::getTimeStamp(TimeStamp &stamp)
-{
-    Lock lock(timeStampMutex);
-    if(!gotTimeStamp) return false;
-    stamp = timeStamp;
-    return true;
-}
-
-bool PVAInterface::getTimeStamp(char *buf)
-{
-    TimeStamp stamp;
-    if (!getTimeStamp(stamp)) return false;
-    // never processed record, same text as the epics3 plugin
-    if(stamp.getSecondsPastEpoch() <= (int64) POSIX_TIME_AT_EPICS_EPOCH) {
-        qstrncpy(buf, "TimeStamp: <undefined>", TIMESTAMP_STRING_LENGTH);
-        return true;
-    }
-    time_t tt;
-    stamp.toTime_t(tt);
-    struct tm ctm;
-    memcpy(&ctm,localtime(&tt),sizeof(struct tm));
-    char tsString[32];
-    strftime(tsString,32,"%b %d, %Y %H:%M:%S",&ctm);
-    // same line format as the epics3 plugin
-    int len = snprintf(buf,TIMESTAMP_STRING_LENGTH,"TimeStamp: %s.%09d",tsString,stamp.getNanoseconds());
-    if(stamp.getUserTag() != 0 && len > 0 && len < TIMESTAMP_STRING_LENGTH)
-        snprintf(buf + len,TIMESTAMP_STRING_LENGTH - len," tag %d",stamp.getUserTag());
-    return true;
-}
-
 bool PVAInterface::getDescription(char *buf)
 {
     qstrncpy(buf, description.c_str(), MAX_STRING_LENGTH);
@@ -2043,12 +2006,10 @@ int Epics4Plugin::pvGetTimeStamp(char *pv, char *timestamp)
 
 bool Epics4Plugin::pvGetTimeStamp(knobData *kData, char *timestamp) {
     if(Epics4Plugin::getDebug()) qCDebug(::epics4Log) << "Epics4Plugin:pvGetTimeStamp";
-    PVAInterfacePtr pvaInterface = interfaceOf(kData->edata.info);
-    if(!pvaInterface) {
-        qCDebug(::epics4Log) << "Epics4Plugin::pvGetTimeStamp no interface for" << kData->pv;
-        return false;
-    }
-    pvaInterface->getTimeStamp(timestamp);
+    timestamp[0] = '\0';
+    if (!kData->edata.connected || !kData->edata.timestampValid) return false;
+    const QString formatted = MutexKnobData::formatChannelTimestamp(kData->edata.timestampMs);
+    qstrncpy(timestamp, formatted.toLatin1().constData(), TIMESTAMP_STRING_LENGTH);
     return true;
 }
 

@@ -75,8 +75,7 @@ typedef std::shared_ptr<epics::pvAccess::ChannelProvider> PVAChannelProviderPtr;
 
 }}}
 
-class Q_DECL_EXPORT Epics4Plugin : public QObject, ControlsInterface,
-                                  public std::enable_shared_from_this<Epics4Plugin>
+class Q_DECL_EXPORT Epics4Plugin : public QObject, ControlsInterface, public std::enable_shared_from_this<Epics4Plugin>
 {
     Q_OBJECT
     Q_INTERFACES(ControlsInterface)

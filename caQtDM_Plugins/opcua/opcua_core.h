@@ -147,7 +147,7 @@ public:
      * @param nodeId: nodeId to get the timestamp for
      * @return Timestamp with date and time, millisecond-precision
      */
-    QDateTime getTimestamp(const QString &nodeId, bool &nodeFound) const;
+    QString getTimestamp(const QString &nodeId) const;
 
     /**
      * @brief Updates the given credentials and restarts the connection for all nodes handled by this core
@@ -172,6 +172,7 @@ signals:
      * @brief Emitted when a simple value monitored from a subscription was read via OpcUa
      * @param nodeId: nodeId the value was read for
      * @param value: Value itself
+     * @param timestamp: Server timestamp of the value
      */
     void valueRead(const QString &nodeId, const QVariant &value, const QDateTime &timestamp);
     /**
