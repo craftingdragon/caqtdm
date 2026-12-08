@@ -399,12 +399,14 @@ void TestCaScript::inputReconfigurationClearsSnapshot()
     widget.updateInputRawBytes(0, QByteArray("old"));
     widget.updateInputMetadata(0, {
         {QStringLiteral("fieldtype"), int(caScript::Enum)},
+        {QStringLiteral("timestamp"), qint64(1700000000123LL)},
         {QStringLiteral("label"), QStringLiteral("ON")},
         {QStringLiteral("enumStrings"), QStringList({QStringLiteral("OFF"), QStringLiteral("ON")})}
     });
     widget.setInputChannels({{QStringLiteral("internal://new"), QStringLiteral("sample")}});
     widget.setScript(QStringLiteral(
-        "if (Object.keys(inputs.sample).length !== 0) throw new Error('Stale input snapshot');"));
+        "if (Object.keys(inputs.sample).join() !== 'timestamp' || inputs.sample.timestamp !== null)"
+        " throw new Error('Stale input snapshot');"));
 
     QSignalSpy finished(&widget, &caScript::scriptFinished);
     QVERIFY(finished.isValid());
@@ -1289,35 +1291,30 @@ void TestCaScript::constantModeAllowsMissingInputs()
     QVERIFY(finished.last().first().toBool());
 }
 
-void TestCaScript::nativeTimestampLookup()
+void TestCaScript::nativeTimestampSnapshot()
 {
     caScript widget;
     widget.setInputChannels({{"first", "z"}, {"second", "a"}});
-    QList<int> requests;
-    widget.setTimestampLookup([&](int input) -> QVariant {
-        requests.append(input);
-        return input == 0 ? QVariant::fromValue(qint64(1700000000123LL)) : QVariant();
-    });
+    widget.updateInputSample(0, {{"connected", true}, {"timestamp", qint64(0)}}, 42);
     QSignalSpy finished(&widget, &caScript::scriptFinished);
-    widget.setScript("if (typeof inputs.z.getTimestamp !== 'function') throw Error('Missing function');");
+    widget.setScript("if (inputs.z.value !== 42 || inputs.z.timestamp !== 0 || inputs.a.timestamp !== null)"
+                     " throw Error('Wrong timestamp snapshot');");
     widget.executeScript();
+    widget.updateInputSample(0, {{"connected", true}, {"timestamp", qint64(1700000000123LL)}}, 43);
     QTRY_COMPARE(finished.count(), 1);
     QVERIFY(finished.last().first().toBool());
-    QVERIFY(requests.isEmpty());
 
-    widget.setScript("this.oldLookup = inputs.z.getTimestamp;"
-                     "if (inputs.z.getTimestamp() !== 1700000000123 || inputs.a.getTimestamp() !== null)"
-                     " throw Error('Incorrect timestamp result');");
+    widget.setScript("if (inputs.z.value !== 43 || inputs.z.timestamp !== 1700000000123)"
+                     " throw Error('Wrong next sample');");
     widget.executeScript();
     QTRY_COMPARE(finished.count(), 2);
     QVERIFY(finished.last().first().toBool());
-    QCOMPARE(requests, (QList<int>{0, 1}));
 
-    widget.setScript("if (this.oldLookup() !== null) throw Error('Stale lookup');");
+    widget.updateInputSample(0, {{"connected", false}}, {});
+    widget.setScript("if (inputs.z.timestamp !== null) throw Error('Disconnected timestamp');");
     widget.executeScript();
     QTRY_COMPARE(finished.count(), 3);
     QVERIFY(finished.last().first().toBool());
-    QCOMPARE(requests, (QList<int>{0, 1}));
 }
 
 void TestCaScript::viewerTimeZone()
@@ -1334,39 +1331,6 @@ void TestCaScript::viewerTimeZone()
         QCOMPARE(info.count(), run);
         QCOMPARE(info.last().first().toString(), expected);
     }
-}
-
-void TestCaScript::nativeTimestampDeadlineAndShutdown()
-{
-    caScript widget;
-    widget.setInputChannels({{"source", "pv"}});
-    widget.setScript("inputs.pv.getTimestamp();");
-    widget.setTimestampLookup([](int) {
-        QThread::msleep(1100);
-        return QVariant::fromValue(qint64(1));
-    });
-    QSignalSpy finished(&widget, &caScript::scriptFinished);
-    widget.executeScript();
-    QTRY_COMPARE(finished.count(), 1);
-    QVERIFY(!finished.last().first().toBool());
-
-    widget.setTimestampLookup([](int) { return QVariant::fromValue(qint64(2)); });
-    widget.setScript("if (inputs.pv.getTimestamp() !== 2) throw Error('Late timestamp');");
-    widget.executeScript();
-    QTRY_COMPARE(finished.count(), 2);
-    QVERIFY(finished.last().first().toBool());
-
-    auto *closing = new caScript;
-    closing->setInputChannels({{"source", "pv"}});
-    closing->setScript("inputs.pv.getTimestamp();");
-    bool closed = false;
-    closing->setTimestampLookup([&](int) {
-        delete closing;
-        closed = true;
-        return QVariant();
-    });
-    closing->executeScript();
-    QTRY_VERIFY(closed);
 }
 
 void TestCaScript::monitorTriggerPolicies_data()

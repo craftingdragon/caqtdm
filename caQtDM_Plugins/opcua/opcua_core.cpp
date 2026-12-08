@@ -682,7 +682,8 @@ void OpcUaCore::subscribeToNode(const SubscriptionSettings &subscriptionSettings
         // In case we already have it and there is a value available, emit it in case the old subscription was lost
         if (m_subscriptionNodes[nodeId]->valueAttribute().isValid()) {
             QString URI = m_latestEndpoint + "/" + nodeId;
-            emit valueRead(URI, m_subscriptionNodes[nodeId]->valueAttribute());
+            QOpcUaNode *node = m_subscriptionNodes.value(nodeId);
+            emit valueRead(URI, node->valueAttribute(), node->serverTimestamp(QOpcUa::NodeAttribute::Value));
         }
         return;
     }
@@ -765,10 +766,10 @@ void OpcUaCore::startMonitoringOfNode(QOpcUaNode *node)
               QObject::connect(node,
                                &QOpcUaNode::dataChangeOccurred,
                                this,
-                               [this, URI](QOpcUa::NodeAttribute attr, const QVariant &value) {
+                               [this, URI, node](QOpcUa::NodeAttribute attr, const QVariant &value) {
                                    if (attr == QOpcUa::NodeAttribute::Value) {
                                        if (value.isValid()) {
-                                           emit valueRead(URI, value);
+                                           emit valueRead(URI, value, node->serverTimestamp(attr));
                                        } else {
                                            emit attributeGotError(URI, "Invalid Value");
                                        }

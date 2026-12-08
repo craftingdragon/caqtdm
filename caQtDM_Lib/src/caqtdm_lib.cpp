@@ -3613,15 +3613,6 @@ void CaQtDM_Lib::HandleWidget(QWidget *w1, QString macro, bool firstPass, bool t
         //==================================================================================================================
     } else if(caScript* scriptWidget = qobject_cast<caScript *>(w1)) {
         scriptWidget->setProperty("ObjectType", caScript_Widget);
-        scriptWidget->setTimestampLookup([lib = QPointer<CaQtDM_Lib>(this), scriptWidget](int input) -> QVariant {
-            if (!lib || !lib->AllowsUpdate) return {};
-            const QVariantList monitors = scriptWidget->property("MonitorList").toList();
-            if (input < 0 || input >= monitors.size() - 1) return {};
-            qint64 timestamp;
-            if (!lib->mutexKnobDataP->getChannelTimestamp(monitors.at(input + 1).toInt(), scriptWidget, timestamp))
-                return {};
-            return QVariant::fromValue(timestamp);
-        });
         scriptWidget->setProperty("Taken", true);
         connect(scriptWidget, &caScript::scriptInfo, this, [this, scriptWidget](const QString &info) {
             QByteArray message = tr("caScript %1: %2").arg(scriptWidget->objectName(), info).toLocal8Bit();
@@ -4833,6 +4824,7 @@ int CaQtDM_Lib::addMonitor(QWidget *thisW, knobData *kData, QString pv, QWidget 
     kData->index = num;
     kData->edata.monitorCount = 0;
     kData->edata.displayCount = 0;
+    kData->edata.timestampValid = false;
     kData->edata.precision = 0; //default
     kData->edata.units[0] = '\0';
     kData->edata.dataB =(void*) Q_NULLPTR;
@@ -6790,6 +6782,8 @@ void CaQtDM_Lib::Callback_UpdateWidget(int indx, QWidget *w,
             }
         }
         const int input = data.specData[0];
+        if (data.edata.connected && !data.soft && data.edata.timestampValid)
+            metadata.insert(QStringLiteral("timestamp"), QVariant::fromValue(qint64(data.edata.timestampMs)));
         if (!data.edata.connected) {
             scriptWidget->updateInputSample(input, metadata, QVariant());
             return;
@@ -9382,9 +9376,11 @@ void CaQtDM_Lib::DisplayContextMenu(QWidget* w)
             for(int i=0; i< nbMonitors; i++) {
 
                 dataIndex = MonitorList.at(i+1).toInt();
-                knobData *kPtr =  mutexKnobDataP->GetMutexKnobDataPtr(dataIndex);
+                if (dataIndex < 0 || dataIndex >= mutexKnobDataP->GetMutexKnobDataSize()) continue;
+                knobData monitor = mutexKnobDataP->GetMutexKnobData(dataIndex);
+                knobData *kPtr = &monitor;
 
-                if((kPtr != (knobData *) Q_NULLPTR)) {
+                if (monitor.index == dataIndex && monitor.dispW == w) {
                     char asc[MAX_STRING_LENGTH] = {'\0'};
                     char description[MAX_STRING_LENGTH] = {'\0'};
                     info.append("<br>");
@@ -9429,19 +9425,17 @@ void CaQtDM_Lib::DisplayContextMenu(QWidget* w)
                             }
                             info.append(description);
                             info.append("<br>");
-                            qint64 timestamp;
-                            if (mutexKnobDataP->getChannelTimestamp(dataIndex, w, timestamp)) {
-                                const QDateTime localTime = QDateTime::fromMSecsSinceEpoch(timestamp);
-                                QString formatted = localTime.toOffsetFromUtc(localTime.offsetFromUtc())
-                                    .toString(Qt::ISODateWithMs);
-                                if (formatted.endsWith(QLatin1Char('Z'))) {
-                                    formatted.chop(1);
-                                    formatted.append(QStringLiteral("+00:00"));
-                                }
-                                info.append(tr("Timestamp: %1").arg(formatted));
-                            } else {
-                                info.append(tr("Timestamp unavailable"));
+                            QString formatted;
+                            if (monitor.edata.timestampValid) {
+                                formatted = MutexKnobData::formatChannelTimestamp(monitor.edata.timestampMs);
+                            } else if (plugininterface && qstrcmp(kPtr->pluginName, "epics3") == 0) {
+                                char fresh[TIMESTAMP_STRING_LENGTH] = {};
+                                if (!plugininterface->pvGetTimeStamp(&monitor, fresh))
+                                    plugininterface->pvGetTimeStamp(monitor.pv, fresh);
+                                formatted = QString::fromLatin1(fresh);
                             }
+                            info.append(formatted.isEmpty() ? tr("Timestamp unavailable")
+                                                           : tr("Timestamp: %1").arg(formatted));
                         }
                         info.append("<br>Type: ");
                         info.append(caTypeStr[kPtr->edata.fieldtype]);

@@ -144,7 +144,6 @@ public:
      * @return true if the endpoint is registered (and the timestamp is set), else false
      */
     int pvGetTimeStamp(char *pv, char *timestamp);
-    bool pvGetTimestampMs(const knobData &monitor, qint64 &unixMilliseconds) override;
     /**
      * @brief Gets the OpcUa description field
      * @param pv: has the connection string

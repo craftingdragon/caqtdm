@@ -68,8 +68,9 @@ void gpsPlugin::updateInterface()
 
     // go through our devices
     foreach(int index, listOfIndexes) {
-        knobData* kData = mutexknobdataP->GetMutexKnobDataPtr(index);
-        if((kData != (knobData *) Q_NULLPTR) && (kData->index != -1)) {
+        knobData monitor = mutexknobdataP->GetMutexKnobData(index);
+        knobData *kData = &monitor;
+        if(kData->index == index) {
             QString key = kData->pv;
 
             // find this pv in our internal double values list (assume for now we are only treating doubles)
@@ -80,14 +81,13 @@ void gpsPlugin::updateInterface()
                 break;
             }
             // update some data
-            fixTimestamps.remove(index);
+            kData->edata.timestampValid = false;
             kData->edata.rvalue = newValue;
             kData->edata.fieldtype = caDOUBLE;
             kData->edata.connected = true;
             kData->edata.accessR = true;
             kData->edata.accessW = false;
             kData->edata.monitorCount++;
-            mutexknobdataP->SetMutexKnobData(kData->index, *kData);
             mutexknobdataP->SetMutexKnobDataReceived(kData);
         }
     }
@@ -101,8 +101,9 @@ void gpsPlugin::positionUpdated(const QGeoPositionInfo &info)
      if (info.isValid()){
          const qint64 timestamp = info.timestamp().toMSecsSinceEpoch();
          foreach(int index, listOfIndexes) {
-             knobData* kData = mutexknobdataP->GetMutexKnobDataPtr(index);
-             if((kData != (knobData *) Q_NULLPTR) && (kData->index != -1)) {
+             knobData monitor = mutexknobdataP->GetMutexKnobData(index);
+             knobData *kData = &monitor;
+             if(kData->index == index) {
                  QString key = kData->pv;
                  const int previousCount = kData->edata.monitorCount;
                  if (key.compare("altitude",Qt::CaseInsensitive)==0){
@@ -140,9 +141,11 @@ void gpsPlugin::positionUpdated(const QGeoPositionInfo &info)
 
 
 
-                 if (kData->edata.monitorCount != previousCount) fixTimestamps.insert(index, timestamp);
-                 mutexknobdataP->SetMutexKnobData(kData->index, *kData);
-                 mutexknobdataP->SetMutexKnobDataReceived(kData);
+                 if (kData->edata.monitorCount != previousCount) {
+                     kData->edata.timestampMs = timestamp;
+                     kData->edata.timestampValid = true;
+                     mutexknobdataP->SetMutexKnobDataReceived(kData);
+                 }
 
 
              }
@@ -263,7 +266,7 @@ int gpsPlugin::pvAddMonitor(int index, knobData *kData, int rate, int skip) {
     }
     // append device index to our internal list
     listOfIndexes.append(kData->index);
-    fixTimestamps.remove(kData->index);
+    kData->edata.timestampValid = false;
     // initial values into the doubles list
     if(!listOfDoubles.contains(key)) listOfDoubles.insert(key, 0.0);
 
@@ -288,7 +291,7 @@ int gpsPlugin::pvClearMonitor(knobData *kData) {
     QString key = kData->pv;
     if(!listOfDoubles.contains(key)) listOfDoubles.remove(key);
     listOfIndexes.removeAll(kData->index);
-    fixTimestamps.remove(kData->index);
+    mutexknobdataP->clearChannelTimestamp(kData->index);
 
     return true;
 }
@@ -348,15 +351,6 @@ int gpsPlugin::pvGetTimeStamp(char *pv, char *timestamp) {
     Q_UNUSED(timestamp);
     qCDebug(gpsLog) << "gpsPlugin:pvgetTimeStamp";
     qstrncpy(timestamp, "timestamp in epics format", TIMESTAMP_STRING_LENGTH);
-    return true;
-}
-
-bool gpsPlugin::pvGetTimestampMs(const knobData &monitor, qint64 &unixMilliseconds)
-{
-    QMutexLocker locker(&mutex);
-    const auto timestamp = fixTimestamps.constFind(monitor.index);
-    if (timestamp == fixTimestamps.cend()) return false;
-    unixMilliseconds = timestamp.value();
     return true;
 }
 
@@ -423,7 +417,8 @@ int gpsPlugin::TerminateIO() {
         if (pos_data_source) pos_data_source->stopUpdates();
     }
     QMutexLocker locker(&mutex);
-    fixTimestamps.clear();
+    for (int index : listOfIndexes)
+        mutexknobdataP->clearChannelTimestamp(index);
 
     //timerValues->stop();
     //timer->stop();

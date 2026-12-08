@@ -31,34 +31,39 @@ void TestGps::timestampsFollowPublishedFixes()
     QVERIFY(addMonitor(setting, "setLatitude"));
     for (auto *source : gps.findChildren<QGeoPositionInfoSource *>()) source->stopUpdates();
 
-    qint64 timestamp = 0;
-    QVERIFY(!gps.pvGetTimestampMs(latitude, timestamp));
+    const auto sample = [&](const knobData &monitor) {
+        return monitors.GetMutexKnobData(monitor.index).edata;
+    };
+    QVERIFY(!sample(latitude).timestampValid);
     const qint64 firstFix = 1700000000123LL;
     QGeoPositionInfo fix(QGeoCoordinate(47, 8), QDateTime::fromMSecsSinceEpoch(firstFix, QTimeZone::utc()));
     fix.setAttribute(QGeoPositionInfo::GroundSpeed, 2);
     QVERIFY(QMetaObject::invokeMethod(&gps, "positionUpdated", Qt::DirectConnection, Q_ARG(QGeoPositionInfo, fix)));
-    QVERIFY(gps.pvGetTimestampMs(latitude, timestamp));
-    QCOMPARE(timestamp, firstFix);
-    QVERIFY(gps.pvGetTimestampMs(speed, timestamp));
-    QCOMPARE(timestamp, firstFix);
-    QVERIFY(!gps.pvGetTimestampMs(setting, timestamp));
+    QVERIFY(sample(latitude).timestampValid);
+    QCOMPARE(sample(latitude).timestampMs, firstFix);
+    QVERIFY(sample(speed).timestampValid);
+    QCOMPARE(sample(speed).timestampMs, firstFix);
+    QCOMPARE(sample(speed).rvalue, 2.0);
+    QVERIFY(!sample(setting).timestampValid);
 
     const qint64 secondFix = firstFix + 1000;
     QGeoPositionInfo withoutSpeed(QGeoCoordinate(48, 8),
                                   QDateTime::fromMSecsSinceEpoch(secondFix, QTimeZone::utc()));
     QVERIFY(QMetaObject::invokeMethod(&gps, "positionUpdated", Qt::DirectConnection,
                                      Q_ARG(QGeoPositionInfo, withoutSpeed)));
-    QVERIFY(gps.pvGetTimestampMs(latitude, timestamp));
-    QCOMPARE(timestamp, secondFix);
-    QVERIFY(gps.pvGetTimestampMs(speed, timestamp));
-    QCOMPARE(timestamp, firstFix);
+    QVERIFY(sample(latitude).timestampValid);
+    QCOMPARE(sample(latitude).timestampMs, secondFix);
+    QCOMPARE(sample(latitude).rvalue, 48.0);
+    QVERIFY(sample(speed).timestampValid);
+    QCOMPARE(sample(speed).timestampMs, firstFix);
+    QCOMPARE(sample(speed).rvalue, 2.0);
 
     QVERIFY(gps.pvClearMonitor(&speed));
-    QVERIFY(!gps.pvGetTimestampMs(speed, timestamp));
+    QVERIFY(!sample(speed).timestampValid);
     QVERIFY(gps.pvAddMonitor(speed.index, &speed, 5, false));
-    QVERIFY(!gps.pvGetTimestampMs(speed, timestamp));
+    QVERIFY(!sample(speed).timestampValid);
     QVERIFY(gps.TerminateIO());
-    QVERIFY(!gps.pvGetTimestampMs(latitude, timestamp));
+    QVERIFY(!sample(latitude).timestampValid);
 }
 
 QTEST_GUILESS_MAIN(TestGps)

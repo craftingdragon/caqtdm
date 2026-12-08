@@ -83,7 +83,7 @@
       <string notr="true">[{"alias":"utc","channel":"internal://$(P=scriptTimestamp):UTC"},{"alias":"local","channel":"internal://$(P=scriptTimestamp):LOCAL"},{"alias":"previous","channel":"internal://$(P=scriptTimestamp):PREVIOUS"}]</string>
      </property>
      <property name="script">
-      <string notr="true">const timestamp = inputs.sample.getTimestamp();
+      <string notr="true">const timestamp = inputs.sample.timestamp;
 if (timestamp === null) {
     outputs.utc.value = "Timestamp unavailable";
     outputs.local.value = "Timestamp unavailable";

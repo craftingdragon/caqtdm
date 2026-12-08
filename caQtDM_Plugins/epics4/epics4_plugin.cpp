@@ -884,10 +884,16 @@ void PVAInterface::monitorEvent(MonitorPtr const & monitor)
             }
             PVFieldPtr pvTimeField = pvStructure->getSubField<PVStructure>("timeStamp");
             PVTimeStamp pvTimeStamp;
+            kData.edata.timestampValid = false;
             if(pvTimeField && pvTimeStamp.attach(pvTimeField)) {
                 Lock lock(timeStampMutex);
                 pvTimeStamp.get(timeStamp);
                 gotTimeStamp = true;
+                if (timeStamp.getSecondsPastEpoch() > (int64) POSIX_TIME_AT_EPICS_EPOCH) {
+                    kData.edata.timestampMs = qint64(timeStamp.getSecondsPastEpoch()) * 1000
+                        + timeStamp.getNanoseconds() / 1000000;
+                    kData.edata.timestampValid = true;
+                }
             }
 
             switch (normativeType) {
@@ -2043,16 +2049,6 @@ bool Epics4Plugin::pvGetTimeStamp(knobData *kData, char *timestamp) {
         return false;
     }
     pvaInterface->getTimeStamp(timestamp);
-    return true;
-}
-
-bool Epics4Plugin::pvGetTimestampMs(const knobData &monitor, qint64 &unixMilliseconds)
-{
-    const auto pvaInterface = interfaceOf(monitor.edata.info);
-    TimeStamp stamp;
-    if (!pvaInterface || !pvaInterface->getTimeStamp(stamp)
-        || stamp.getSecondsPastEpoch() <= (int64) POSIX_TIME_AT_EPICS_EPOCH) return false;
-    unixMilliseconds = qint64(stamp.getSecondsPastEpoch()) * 1000 + stamp.getNanoseconds() / 1000000;
     return true;
 }
 

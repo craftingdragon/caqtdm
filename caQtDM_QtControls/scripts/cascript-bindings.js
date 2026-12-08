@@ -192,11 +192,6 @@
     }
 
     return {
-        addTimestampLookup: function (channel, worker, input, run) {
-            const descriptor = create(null);
-            descriptor.value = function () { return worker.lookupTimestamp(input, run); };
-            defineProperty(channel, "getTimestamp", descriptor);
-        },
         createNumericInputFactory: ProxyConstructor ? createNumericInputFactory : undefined,
         consoleFactory: consoleFactory,
         decodedTextFunction: decodedTextFunction,

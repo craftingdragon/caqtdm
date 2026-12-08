@@ -70,6 +70,8 @@ typedef struct _epicsData {
     int          initialize;            /* first initialisation */
     char         aux[10];               /* used for acs controlsystem images */
     long long    lastTimeMs;            /* last displayed time */
+    long long    timestampMs;           /* source timestamp in Unix milliseconds */
+    int          timestampValid;        /* source timestamp is available */
     long long    actTimeMs;               /* receive time */
     int          repRate;               /* repetition rate for this channel, default will be 5Hz */
     int          ntType;                /* enum ntType, NT_NONE for classic channels */

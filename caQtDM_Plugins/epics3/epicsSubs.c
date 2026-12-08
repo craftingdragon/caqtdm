@@ -259,6 +259,15 @@ static void access_rights_handler(struct access_rights_handler_args args)
  * initiate data acquisition
  */
 
+static int EpicsTimestampToUnixMs(const epicsTimeStamp *stamp, long long *timestampMs)
+{
+    if ((stamp->secPastEpoch == 0 && stamp->nsec == 0) || stamp->nsec >= 1000000000)
+        return false;
+    *timestampMs = ((long long) stamp->secPastEpoch + POSIX_TIME_AT_EPICS_EPOCH) * 1000
+        + stamp->nsec / 1000000;
+    return true;
+}
+
 static void dataCallback(struct event_handler_args args)
 {
     knobData kData;
@@ -284,8 +293,8 @@ static void dataCallback(struct event_handler_args args)
         {
             int dataSize;
             char* ptr;
-            struct dbr_sts_char *stsF = (struct dbr_sts_char *) args.dbr;
-            dbr_char_t *val_ptr = dbr_value_ptr(args.dbr, DBR_STS_CHAR);
+            struct dbr_time_char *stsF = (struct dbr_time_char *) args.dbr;
+            dbr_char_t *val_ptr = dbr_value_ptr(args.dbr, args.type);
 
             PRINT(printf("dataCallback char %s %d %d <%s> status=%d count=%d nBytes=%d\n", ca_name(args.chid), (int) args.chid,
                          info->index, ca_host_name(args.chid),
@@ -304,6 +313,7 @@ static void dataCallback(struct event_handler_args args)
 
             AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count);
 
+            kData.edata.timestampValid = EpicsTimestampToUnixMs(&stsF->stamp, &kData.edata.timestampMs);
             C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
         }
         break;
@@ -313,8 +323,8 @@ static void dataCallback(struct event_handler_args args)
             int dataSize, len;
             int i;
             char *ptr;
-            struct dbr_sts_string *stsF = (struct dbr_sts_string *) args.dbr;
-            dbr_string_t *val_ptr = dbr_value_ptr(args.dbr, DBR_STS_STRING);
+            struct dbr_time_string *stsF = (struct dbr_time_string *) args.dbr;
+            dbr_string_t *val_ptr = dbr_value_ptr(args.dbr, args.type);
 
             PRINT(printf("dataCallback string %s %d <%s> %d <%s> status=%d count=%d nBytes=%d\n", ca_name(args.chid), (int) args.chid,
                          stsF->value, info->index, ca_host_name(args.chid),
@@ -342,13 +352,14 @@ static void dataCallback(struct event_handler_args args)
 
             AssignEpicsValue((double) 0, (long) stsF->value, args.count);
 
+            kData.edata.timestampValid = EpicsTimestampToUnixMs(&stsF->stamp, &kData.edata.timestampMs);
             C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
         }
         break;
 
         case DBF_ENUM:
         {
-            struct dbr_sts_enum *stsF = (struct dbr_sts_enum *) args.dbr;
+            struct dbr_time_enum *stsF = (struct dbr_time_enum *) args.dbr;
 
             PRINT(printf("dataCallback enum  %s %d <%d> %d <%s> status=%d count=%d size=%d\n", ca_name(args.chid), (int) args.chid,
                          stsF->value, info->index, ca_host_name(args.chid),
@@ -356,13 +367,14 @@ static void dataCallback(struct event_handler_args args)
 
             AssignEpicsValue((double) stsF->value, (long) stsF->value, args.count);
 
+            kData.edata.timestampValid = EpicsTimestampToUnixMs(&stsF->stamp, &kData.edata.timestampMs);
             C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
         }
         break;
 
         case DBF_INT:
         {
-            struct dbr_sts_int *stsF = (struct dbr_sts_int *) args.dbr;
+            struct dbr_time_short *stsF = (struct dbr_time_short *) args.dbr;
 
             PRINT(printf("dataCallback int values %s %d %d %d <%s> status=%d count=%d size=%d\n", ca_name(args.chid), (int) args.chid,
                          stsF->value, info->index, ca_host_name(args.chid),
@@ -379,13 +391,14 @@ static void dataCallback(struct event_handler_args args)
                 memcpy(kData.edata.dataB, &stsF->value, args.count * sizeof(int16_t));
             }
 
+            kData.edata.timestampValid = EpicsTimestampToUnixMs(&stsF->stamp, &kData.edata.timestampMs);
             C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
         }
         break;
 
         case DBF_LONG:
         {
-            struct dbr_sts_long *stsF = (struct dbr_sts_long *) args.dbr;
+            struct dbr_time_long *stsF = (struct dbr_time_long *) args.dbr;
 
             PRINT(printf("dataCallback long values %s %d %lx %d <%s> status=%d count=%d size=%d\n", ca_name(args.chid), (int) args.chid,
                          stsF->value, info->index, ca_host_name(args.chid),
@@ -402,13 +415,14 @@ static void dataCallback(struct event_handler_args args)
                 memcpy(kData.edata.dataB, &stsF->value, args.count * sizeof(int32_t));
             }
 
+            kData.edata.timestampValid = EpicsTimestampToUnixMs(&stsF->stamp, &kData.edata.timestampMs);
             C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
         }
         break;
 
         case DBF_FLOAT:
         {
-            struct dbr_sts_float *stsF = (struct dbr_sts_float *) args.dbr;
+            struct dbr_time_float *stsF = (struct dbr_time_float *) args.dbr;
 
             PRINT(printf("dataCallback float values %s %d %f %d <%s> status=%d count=%d size=%d\n", ca_name(args.chid), (int) args.chid,
                          stsF->value, info->index, ca_host_name(args.chid),
@@ -424,13 +438,14 @@ static void dataCallback(struct event_handler_args args)
                 }
                 memcpy(kData.edata.dataB, &stsF->value, args.count * sizeof(float));
             }
+            kData.edata.timestampValid = EpicsTimestampToUnixMs(&stsF->stamp, &kData.edata.timestampMs);
             C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
         }
         break;
 
         case DBF_DOUBLE:
         {
-            struct dbr_sts_double *stsF = (struct dbr_sts_double *) args.dbr;
+            struct dbr_time_double *stsF = (struct dbr_time_double *) args.dbr;
 
             PRINT(printf("dataCallback double values %s %d %f %d <%s> status=%d count=%d size=%d\n", ca_name(args.chid), (int) args.chid,
                          stsF->value, info->index, ca_host_name(args.chid),
@@ -447,6 +462,7 @@ static void dataCallback(struct event_handler_args args)
                 }
                 memcpy(kData.edata.dataB, &stsF->value, args.count * sizeof(double));
             }
+            kData.edata.timestampValid = EpicsTimestampToUnixMs(&stsF->stamp, &kData.edata.timestampMs);
             C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
 
         }
@@ -483,6 +499,7 @@ static void displayCallback(struct event_handler_args args) {
 
         C_DataLock(mutexKnobdataPtr, &kData);
 
+        const epicsData previous = kData.edata;
         switch (ca_field_type(args.chid)) {
 
         case DBF_CHAR:
@@ -558,7 +575,7 @@ static void displayCallback(struct event_handler_args args) {
                 }
                 ptr = (char*) kData.edata.dataB;
                 ptr[0] = '\0';
-                sprintf(ptr, "%d", stsF->value);
+                sprintf(ptr, "%ld", previous.timestampValid ? previous.ivalue : (long) stsF->value);
             }
         }
         break;
@@ -624,11 +641,20 @@ static void displayCallback(struct event_handler_args args) {
 
         } // end switch
 
+        // A property update may arrive after a value sample. Keep that sample intact.
+        if (previous.timestampValid) {
+            kData.edata.rvalue = previous.rvalue;
+            kData.edata.ivalue = previous.ivalue;
+            kData.edata.valueCount = previous.valueCount;
+            kData.edata.status = previous.status;
+            kData.edata.severity = previous.severity;
+        }
+
         // when specifying zero as number of requested elements, we will get variable length arrays (zero lenght is then also considered)
         // probably will not work with older channel access gateways
 
 #if EPICS_REVISION < 15
-        status = ca_add_array_event(dbf_type_to_DBR_STS(ca_field_type(args.chid)), 0, //ca_element_count(args.chid),
+        status = ca_add_array_event(dbf_type_to_DBR_TIME(ca_field_type(args.chid)), 0, //ca_element_count(args.chid),
                                            args.chid, dataCallback, info, 0.0,0.0,0.0, &info->evID);
         info->evAdded = true;
         PRINT(printf("ca_add_array_event added for %s with chid=%d index=%d info->evAdded=%d\n", ca_name(args.chid), args.chid, kData.index, info->evAdded));
@@ -639,7 +665,7 @@ static void displayCallback(struct event_handler_args args) {
         info->event++;
 #else
         if(!info->evAdded) {
-            status = ca_add_array_event(dbf_type_to_DBR_STS(ca_field_type(args.chid)), 0, //ca_element_count(args.chid),
+            status = ca_add_array_event(dbf_type_to_DBR_TIME(ca_field_type(args.chid)), 0, //ca_element_count(args.chid),
                                                args.chid, dataCallback, info, 0.0,0.0,0.0, &info->evID);
             info->evAdded = true;
             PRINT(printf("ca_add_array_event added for %s with chid=%d index=%d info->evAdded=%d\n", ca_name(args.chid), args.chid, kData.index, info->evAdded));
@@ -679,6 +705,7 @@ void clearEvent(void * ptr)
         EpicsDisconnect(&kData);
         C_DataLock(mutexKnobdataPtr, &kData);
         kData.edata.connected = false;
+        kData.edata.timestampValid = false;
         kData.edata.unconnectCount = 0;
         C_SetMutexKnobData(mutexKnobdataPtr, kData.index, kData);
         C_DataUnlock(mutexKnobdataPtr, &kData);
@@ -737,7 +764,7 @@ void addEvent(void * ptr)
 
             C_DataLock(mutexKnobdataPtr, &kData);
             PRINT(printf("addEvent -- %s %d %d %d %d\n", info->pv, info->evID, info->index, info->connected, info->evAdded));
-            status = ca_add_array_event(dbf_type_to_DBR_STS(ca_field_type(info->ch)), 0,
+            status = ca_add_array_event(dbf_type_to_DBR_TIME(ca_field_type(info->ch)), 0,
                                         info->ch, dataCallback, info, 0.0,0.0,0.0, &info->evID);
             info->evAdded = true;
 
@@ -1334,68 +1361,34 @@ void ExitHandler(int sig)
 {
     printf("Exiting with signal=%d\n", sig);
 }
-int EpicsReadTimeStamp(chid ch, const char *pv, epicsTimeStamp *stamp, int *waitFailed)
+static int EpicsReadTimestampMs_Connected(chid cid, long long *timestampMs)
 {
-    struct dbr_time_string ctrlS;
-    *waitFailed = 0;
-
-    if (ca_state(ch) != cs_conn) {
-        C_postMsgEvent(messageWindowPtr, 1, vaPrintf("pv (%s) is not connected\n", pv));
-        return ECA_DISCONN;
-    }
-
-    int status = ca_get(DBR_TIME_STRING, ch, &ctrlS);
+    struct dbr_time_string sample;
+    int status = ca_get(DBR_TIME_STRING, cid, &sample);
     if (status != ECA_NORMAL) {
-        C_postMsgEvent(messageWindowPtr, 1, vaPrintf("get pv (%s) %s\n", pv, ca_message (status)));
-        return status;
+        C_postMsgEvent(messageWindowPtr, 1, vaPrintf("get pv (%s) %s\n", ca_name(cid), ca_message(status)));
+        return false;
     }
-
-    status = ca_pend_io(CA_TIMEOUT/2);
-    if (status == ECA_NORMAL) *stamp = ctrlS.stamp;
-    else *waitFailed = 1;
-    return status;
+    return ca_pend_io(CA_TIMEOUT/2) == ECA_NORMAL
+        && EpicsTimestampToUnixMs(&sample.stamp, timestampMs);
 }
 
-int EpicsGetTimeStamp_Connected(chid ch,char *pv, char *timestamp)
+int EpicsReadTimestampMs(const char *pv, long long *timestampMs)
 {
-    epicsTimeStamp stamp;
-    int waitFailed;
-    timestamp[0] = '\0';
-    const int status = EpicsReadTimeStamp(ch, pv, &stamp, &waitFailed);
-    if (status == ECA_NORMAL) {
-        char tsString[32];
-        epicsTimeToStrftime(tsString, sizeof(tsString), "%b %d, %Y %H:%M:%S.%09f", &stamp);
-        sprintf(timestamp, "TimeStamp: %s", tsString);
-    } else if (waitFailed) {
-        strcpy(timestamp, "-timestamp timeout-");
-    }
-    return status;
-}
-
-
-int EpicsGetTimeStamp(char *pv, char *timestamp)
-{
-    chid     ch;
-    int status;
-
+    chid cid = 0;
     PrepareDeviceIO();
-
-    if(strlen(pv) < 1)  {
+    if (!pv[0]) {
         C_postMsgEvent(messageWindowPtr, 1, vaPrintf("pv with length=0 (not translated for macro?)\n"));
-        return !ECA_NORMAL;
+        return false;
     }
 
-    // get epics timestamp
-    status = ca_create_channel(pv, Q_NULLPTR, 0, CA_PRIORITY, &ch);
-    if (ch == (chid) 0) return !ECA_NORMAL;
+    if (ca_create_channel(pv, Q_NULLPTR, 0, CA_PRIORITY, &cid) != ECA_NORMAL)
+        return false;
 
-    status = ca_pend_io(CA_TIMEOUT/2);
-
-    EpicsGetTimeStamp_Connected(ch, pv, timestamp);
-
-    ca_clear_channel(ch);
-
-    return ECA_NORMAL;
+    const int valid = ca_pend_io(CA_TIMEOUT/2) == ECA_NORMAL
+        && ca_state(cid) == cs_conn && EpicsReadTimestampMs_Connected(cid, timestampMs);
+    ca_clear_channel(cid);
+    return valid;
 }
 
 int EpicsGetDescription(char *pv, char *description)

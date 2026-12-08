@@ -158,42 +158,34 @@ int Epics3Plugin::pvSetWave(char *pv, float *fdata, double *ddata, int16_t *data
     return EpicsSetWave(pv, fdata, ddata, data16, data32, sdata, nelm, object, errmess);
 }
 
-int Epics3Plugin::pvGetTimeStamp(char *pv, char *timestamp) {
-    qCDebug(epics3Log) << "Epics3Plugin:pvgetTimeStamp";
-    if (Channelcache.contains(pv)){
-        qCDebug(epics3Log) << "CacheEntry Found" << pv;
-        QMultiMap<QString, int>::iterator i = Channelcache.find(pv);
-        while (i != Channelcache.end() && i.key() == pv) {
+bool Epics3Plugin::pvGetTimeStamp(knobData *kData, char *timestamp)
+{
+    timestamp[0] = '\0';
+    const auto *info = static_cast<const connectInfo *>(kData->edata.info);
+    if (!kData->edata.connected || !info || !info->ch || ca_state(info->ch) != cs_conn)
+        return false;
 
-            knobData kData=mutexKnobdataPtr->GetMutexKnobData(i.value());
-
-            qCDebug(epics3Log) << "CacheEntry Found" << kData.pv;
-            if (kData.edata.connected){
-                if (kData.edata.info){
-                    chid ch=((connectInfo *)kData.edata.info)->ch;
-                    if (ch){
-                        qCDebug(epics3Log) << "Epics3Plugin:use cached Ch" << pv << ":" << kData.pv << ":" << kData.edata.connected;
-                        return EpicsGetTimeStamp_Connected(ch, pv, timestamp);
-                    }
-                }
-            }
-            i++;
-        }
-    }
-    return EpicsGetTimeStamp(pv, timestamp);
+    if (kData->edata.timestampValid)
+        qstrncpy(timestamp, MutexKnobData::formatChannelTimestamp(kData->edata.timestampMs).toLatin1().constData(),
+                 TIMESTAMP_STRING_LENGTH);
+    return true;
 }
 
-bool Epics3Plugin::pvGetTimestampMs(const knobData &monitor, qint64 &unixMilliseconds)
+int Epics3Plugin::pvGetTimeStamp(char *pv, char *timestamp)
 {
-    const auto *info = static_cast<const connectInfo *>(monitor.edata.info);
-    if (!info || !info->ch) return false;
-    epicsTimeStamp stamp;
-    int waitFailed;
-    if (EpicsReadTimeStamp(info->ch, monitor.pv, &stamp, &waitFailed) != ECA_NORMAL
-        || (stamp.secPastEpoch == 0 && stamp.nsec == 0)) return false;
-    unixMilliseconds = (qint64(stamp.secPastEpoch) + POSIX_TIME_AT_EPICS_EPOCH) * 1000
-        + stamp.nsec / 1000000;
-    return true;
+    const auto indexes = Channelcache.values(pv);
+    for (int index : indexes) {
+        knobData monitor = mutexKnobdataPtr->GetMutexKnobData(index);
+        if (monitor.index == index && qstrcmp(monitor.pv, pv) == 0 && pvGetTimeStamp(&monitor, timestamp))
+            return ECA_NORMAL;
+    }
+
+    timestamp[0] = '\0';
+    long long timestampMs;
+    if (!EpicsReadTimestampMs(pv, &timestampMs)) return 0;
+    qstrncpy(timestamp, MutexKnobData::formatChannelTimestamp(timestampMs).toLatin1().constData(),
+             TIMESTAMP_STRING_LENGTH);
+    return ECA_NORMAL;
 }
 
 int Epics3Plugin::pvGetDescription(char *pv, char *description) {
@@ -222,6 +214,7 @@ int Epics3Plugin::pvReconnect(knobData *kData) {
 int Epics3Plugin::pvDisconnect(knobData *kData) {
     qCDebug(epics3Log) << "Epics3Plugin:pvDisconnect";
     EpicsDisconnect(kData);
+    mutexKnobdataPtr->clearChannelTimestamp(kData->index);
     return true;
 }
 

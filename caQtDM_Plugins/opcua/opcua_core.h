@@ -173,7 +173,7 @@ signals:
      * @param nodeId: nodeId the value was read for
      * @param value: Value itself
      */
-    void valueRead(const QString &nodeId, const QVariant &value);
+    void valueRead(const QString &nodeId, const QVariant &value, const QDateTime &timestamp);
     /**
      * @brief Emitted when an array value monitored from a subscription was read via OpcUa
      * @param values: Array of values read

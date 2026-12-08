@@ -63,7 +63,7 @@ caQtDM -cs epics3 -macro 'PV=MY:RECORD' "$PWD/caQtDM_Tests/script_timestamp.ui"
 
 The panel displays the live PV value. Each monitor update refreshes the
 separate **Local TZ** and **UTC** fields through internal channels.
-**Read timestamp** also runs the lookup on demand. The local time includes
+**Read timestamp** also displays the latest monitor sample on demand. The local time includes
 the viewer's time-zone ID and the UTC offset at the time of the sample.
 **Get Info** shows the same local timestamp.
 Without a supported source timestamp, the panel shows **Timestamp unavailable**.

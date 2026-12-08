@@ -24,7 +24,6 @@
  */
 
 #include "mutexKnobData.h"
-#include "controlsinterface.h"
 #include <cadef.h>
 
 #include <QObject>
@@ -428,19 +427,22 @@ knobData MutexKnobData::GetMutexKnobData(int index)
     return kData;
 }
 
-bool MutexKnobData::getChannelTimestamp(int index, const QWidget *owner, qint64 &unixMilliseconds)
+void MutexKnobData::clearChannelTimestamp(int index)
 {
-    knobData monitor;
-    {
-        QMutexLocker locker(&mutex);
-        if (index < 0 || index >= KnobDataArraySize) return false;
-        const knobData &stored = KnobData[index];
-        if (stored.index != index || stored.dispW != owner || stored.soft || !stored.edata.connected)
-            return false;
-        monitor = stored;
+    QMutexLocker locker(&mutex);
+    if (index >= 0 && index < KnobDataArraySize && KnobData[index].index == index)
+        KnobData[index].edata.timestampValid = false;
+}
+
+QString MutexKnobData::formatChannelTimestamp(qint64 unixMilliseconds)
+{
+    const QDateTime localTime = QDateTime::fromMSecsSinceEpoch(unixMilliseconds);
+    QString formatted = localTime.toOffsetFromUtc(localTime.offsetFromUtc()).toString(Qt::ISODateWithMs);
+    if (formatted.endsWith(QLatin1Char('Z'))) {
+        formatted.chop(1);
+        formatted.append(QStringLiteral("+00:00"));
     }
-    auto *plugin = static_cast<ControlsInterface *>(monitor.pluginInterface);
-    return plugin && plugin->pvGetTimestampMs(monitor, unixMilliseconds);
+    return formatted;
 }
 
 extern "C" MutexKnobData* C_GetMutexKnobData(MutexKnobData* p, int indx, knobData *data)
@@ -621,6 +623,7 @@ void MutexKnobData::SetMutexKnobDataReceived(knobData *kData) {
     double diff;
     QMutexLocker locker(&mutex);
     int index = kData->index;
+    if (!kData->edata.connected) kData->edata.timestampValid = false;
     memcpy(&KnobData[index].edata, &kData->edata, sizeof(epicsData));
 
     /*****************************************************************************************/
@@ -899,6 +902,7 @@ void MutexKnobData::SetMutexKnobDataConnected(int index, int connected)
     if( KnobData[index].index == -1) return;
 
     KnobData[index].edata.connected = connected;
+    if (!connected) KnobData[index].edata.timestampValid = false;
 
 #ifdef epics4
     connectInfoShort *tmp = (connectInfoShort *) KnobData[index].edata.info;

@@ -43,9 +43,7 @@ int EpicsSetValue_Connected(chid ch,char *pv, double rdata, int32_t idata, char 
 int EpicsSetValue(char *pv, double rdata, int32_t idata, char *sdata, char *object, char *errmess, int forceType);
 int EpicsSetWave_Connected(chid ch,char *pv, float *fdata, double *ddata, int16_t *data16, int32_t *data32, char *sdata, int nelm, char *object, char *errmess);
 int EpicsSetWave(char *pv, float *fdata, double *ddata, int16_t *data16, int32_t *data32, char *sdata, int nelm, char *object, char *errmess);
-int EpicsGetTimeStamp_Connected(chid ch,char *pv, char *timestamp);
-int EpicsReadTimeStamp(chid ch, const char *pv, epicsTimeStamp *stamp, int *waitFailed);
-int EpicsGetTimeStamp(char *pv, char *timestamp);
+int EpicsReadTimestampMs(const char *pv, long long *timestampMs);
 int EpicsGetDescription(char *pv, char *description);
 void clearEvent(void * ptr);
 void addEvent(void * ptr);

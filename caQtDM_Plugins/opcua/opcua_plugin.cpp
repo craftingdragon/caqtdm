@@ -313,13 +313,16 @@ int OPCUAPlugin::pvAddMonitor(int index, knobData *kData, int rate, int skip)
             QObject::connect(core,
                              &OpcUaCore::valueRead,
                              this,
-                             [=](const QString &URI, const QVariant &value) {
+                             [=](const QString &URI, const QVariant &value, const QDateTime &timestamp) {
                                  auto range = m_channelCache.equal_range(URI);
                                  for (auto it = range.first; it != range.second; ++it) {
                                      int idx = it.value();
                                      knobData kData = m_mutexKnobDataP->GetMutexKnobData(idx);
 
                                      updateKnobDataFromVariant(kData, value);
+                                     kData.edata.timestampValid = timestamp.isValid();
+                                     if (kData.edata.timestampValid)
+                                         kData.edata.timestampMs = timestamp.toMSecsSinceEpoch();
                                      if (!kData.edata.connected) {
                                          m_mutexKnobDataP->SetMutexKnobDataConnected(idx, true);
                                      }
@@ -730,15 +733,6 @@ int OPCUAPlugin::pvGetTimeStamp(char *pv, char *timestamp)
     case TimestampStatus::Node: info = "Timestamp: " + value.toString("MMM dd, yyyy HH:mm:ss.zzz"); break;
     }
     qstrncpy(timestamp, info.toUtf8().constData(), TIMESTAMP_STRING_LENGTH);
-    return true;
-}
-
-bool OPCUAPlugin::pvGetTimestampMs(const knobData &monitor, qint64 &unixMilliseconds)
-{
-    QDateTime value;
-    if (readTimestamp(QString::fromUtf8(monitor.pv), value) != TimestampStatus::Node || !value.isValid())
-        return false;
-    unixMilliseconds = value.toMSecsSinceEpoch();
     return true;
 }
 
