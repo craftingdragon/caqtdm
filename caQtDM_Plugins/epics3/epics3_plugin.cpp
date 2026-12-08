@@ -37,6 +37,7 @@ typedef struct _connectInfo {
     chid ch;         // read channel
     evid evID;       // epics event id
     int  evAdded;    // epics event added yes/no
+    evid propertyEvent; // control metadata subscription, owned by ch
 } connectInfo;
 
 

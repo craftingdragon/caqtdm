@@ -81,6 +81,7 @@ typedef struct _connectInfo {
     chid ch;         // read channel
     evid evID;       // epics event id
     int  evAdded;    // epics event added yes/no
+    evid propertyEvent; // control metadata subscription, owned by ch
 } connectInfo;
 
 char* myLimitedString (char * strng) {
@@ -487,7 +488,7 @@ static void displayCallback(struct event_handler_args args) {
     int status;
 
     connectInfo *info = (connectInfo *) ca_puser(args.chid);
-    if(info == (connectInfo *) 0) return;
+    if(!info || !info->connected || info->event == 0) return;
 
     C_GetMutexKnobData(mutexKnobdataPtr, info->index, &kData);
     if(kData.index == -1) return;
@@ -496,7 +497,8 @@ static void displayCallback(struct event_handler_args args) {
         PRINT(printf("displayCallback:\n""  get: %s for %s\n", ca_name(args.chid), ca_message_text[CA_EXTRACT_MSG_NO(args.status)]));
     } else {
         kData.edata.initialize = true;
-        kData.edata.monitorCount = kData.edata.displayCount = info->event;
+        const int firstControlReply = info->event == 1;
+        kData.edata.monitorCount = info->event;
         kData.edata.connected = info->connected;
         kData.edata.fieldtype = ca_field_type(args.chid);
         kData.edata.nelm = ca_element_count(args.chid);
@@ -504,7 +506,7 @@ static void displayCallback(struct event_handler_args args) {
         C_DataLock(mutexKnobdataPtr, &kData);
 
         // Keep the current sample when refreshing control metadata.
-        const int updateSample = kData.edata.actTimeMs == 0;
+        const int updateSample = firstControlReply && kData.edata.actTimeMs == 0;
         const int hasInitialValue = updateSample && kData.edata.connected && args.count == 1
             && kData.edata.nelm == 1 && kData.edata.fieldtype != DBF_CHAR && kData.edata.fieldtype != DBF_STRING;
         switch (ca_field_type(args.chid)) {
@@ -648,40 +650,23 @@ static void displayCallback(struct event_handler_args args) {
 
         } // end switch
 
-        // when specifying zero as number of requested elements, we will get variable length arrays (zero lenght is then also considered)
-        // probably will not work with older channel access gateways
-
-#if EPICS_REVISION < 15
-        status = ca_add_array_event(dbf_type_to_DBR_TIME(ca_field_type(args.chid)), 0, //ca_element_count(args.chid),
-                                           args.chid, dataCallback, info, 0.0,0.0,0.0, &info->evID);
-        info->evAdded = true;
-        PRINT(printf("ca_add_array_event added for %s with chid=%d index=%d info->evAdded=%d\n", ca_name(args.chid), args.chid, kData.index, info->evAdded));
-        if (status != ECA_NORMAL) {
-            PRINT(printf("ca_add_array_event:\n"" %s\n", ca_message_text[CA_EXTRACT_MSG_NO(status)]));
-        }
-        if (hasInitialValue) kData.edata.actTimeMs = C_CurrentTimeMs();
-        C_SetMutexKnobData(mutexKnobdataPtr, kData.index, kData);
-        info->event++;
-#else
-        if(!info->evAdded) {
-            status = ca_add_array_event(dbf_type_to_DBR_TIME(ca_field_type(args.chid)), 0, //ca_element_count(args.chid),
-                                               args.chid, dataCallback, info, 0.0,0.0,0.0, &info->evID);
-            info->evAdded = true;
-            PRINT(printf("ca_add_array_event added for %s with chid=%d index=%d info->evAdded=%d\n", ca_name(args.chid), args.chid, kData.index, info->evAdded));
-            if (status != ECA_NORMAL) {
-                PRINT(printf("ca_add_array_event:\n"" %s\n", ca_message_text[CA_EXTRACT_MSG_NO(status)]));
+        if (firstControlReply) {
+            status = ca_add_array_event(dbf_type_to_DBR_TIME(ca_field_type(args.chid)), 0,
+                                        args.chid, dataCallback, info, 0.0, 0.0, 0.0, &info->evID);
+            if (status == ECA_NORMAL) {
+                info->evAdded = true;
+                kData.edata.displayCount = kData.edata.monitorCount;
+                if (hasInitialValue) kData.edata.actTimeMs = C_CurrentTimeMs();
+                C_SetMutexKnobData(mutexKnobdataPtr, kData.index, kData);
+                info->event++;
+            } else {
+                C_postMsgEvent(messageWindowPtr, 1, vaPrintf("subscribe to values for %s: %s",
+                                                           info->pv, ca_message(status)));
             }
-            if (hasInitialValue) kData.edata.actTimeMs = C_CurrentTimeMs();
-            C_SetMutexKnobData(mutexKnobdataPtr, kData.index, kData);
-            info->event++;
         } else {
-            printf("display info event nr=%d\n", info->event);
-            kData.edata.displayCount = info->event-2;
-            kData.edata.monitorCount = info->event-1;
-            if (hasInitialValue) C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
-            else C_SetMutexKnobDataMetadataReceived(mutexKnobdataPtr, &kData);
+            C_SetMutexKnobDataMetadataReceived(mutexKnobdataPtr, &kData);
+            info->event++;
         }
-#endif
         C_DataUnlock(mutexKnobdataPtr, &kData);
     }
 }
@@ -809,6 +794,10 @@ void connectCallback(struct connection_handler_args args)
                 }
             }
         }
+        if (info->propertyEvent) {
+            ca_clear_subscription(info->propertyEvent);
+            info->propertyEvent = 0;
+        }
         info->connected = false;
         info->event = 0;
         info->evAdded = false;
@@ -821,14 +810,23 @@ void connectCallback(struct connection_handler_args args)
         if (info->event == 0) {
             info->event++;
 
-#if EPICS_REVISION < 15
-            status = ca_array_get_callback(dbf_type_to_DBR_CTRL(ca_field_type(args.chid)), 1, args.chid, displayCallback, Q_NULLPTR);
-#else
-            status = ca_add_masked_array_event(dbf_type_to_DBR_CTRL(ca_field_type(args.chid)), 0, //ca_element_count(args.chid),
-                                         args.chid, displayCallback, info, 0.0,0.0,0.0, &info->evID, DBE_PROPERTY);
+            const chtype controlType = dbf_type_to_DBR_CTRL(ca_field_type(args.chid));
+#ifdef DBE_PROPERTY
+            if (!info->propertyEvent) {
+                const int subscriptionStatus = ca_create_subscription(
+                    controlType, 1, args.chid, DBE_PROPERTY, displayCallback, info, &info->propertyEvent);
+                if (subscriptionStatus != ECA_NORMAL)
+                    info->propertyEvent = 0;
+            }
+            if (!info->propertyEvent)
 #endif
-            if (status != ECA_NORMAL) {
-                PRINT(printf("ca_array_get_callback:\n"" %s\n", ca_message_text[CA_EXTRACT_MSG_NO(status)]));
+            {
+                const int readStatus = ca_array_get_callback(
+                    controlType, 1, args.chid, displayCallback, Q_NULLPTR);
+                if (readStatus != ECA_NORMAL) {
+                    C_postMsgEvent(messageWindowPtr, 1, vaPrintf("read control metadata for %s: %s",
+                                                               info->pv, ca_message(readStatus)));
+                }
             }
 
             /* install access rights monitor */
@@ -876,6 +874,7 @@ int CreateAndConnect(int index, knobData *kData, int rate, int skip)
     info->index = index;
     info->event = 0;
     info->evAdded = false;
+    info->propertyEvent = 0;
     info->ch = 0;
 
     // update knobdata
@@ -916,6 +915,7 @@ void EpicsReconnect(knobData *kData)
     PRINT(printf("create channel for an epics device <%s>\n", kData->pv));
 
     if (info != (connectInfo *) 0) {
+        info->propertyEvent = 0;
         status = ca_create_channel(kData->pv,
                                    connectCallback,
                                    info,
