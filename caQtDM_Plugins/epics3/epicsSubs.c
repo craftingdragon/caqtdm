@@ -114,6 +114,7 @@ char* myLimitedString (char * strng) {
     kData.edata.upper_warning_limit = (double) stsF->upper_warning_limit; }
 
 #define AssignEpicsValue(valx, vali, countx) { \
+    kData.edata.actTimeMs = C_CurrentTimeMs(); \
     kData.edata.rvalue = valx; \
     kData.edata.ivalue = vali; \
     kData.edata.severity = stsF->severity; \

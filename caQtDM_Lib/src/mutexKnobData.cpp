@@ -635,10 +635,11 @@ void MutexKnobData::SetMutexKnobDataReceived(knobData *kData, bool valueSample) 
     if (!kData->edata.connected)
         kData->edata.timestampValid = false;
 
-    // Channel Access tracks activity, including property and access-rights updates.
-    if (qstrcmp(kData->pluginName, "epics3") == 0)
-        kData->edata.actTimeMs = received;
-    else if (!kData->edata.connected)
+    // Channel Access stamps value updates in its callback.
+    if (qstrcmp(kData->pluginName, "epics3") == 0) {
+        if (!valueSample)
+            kData->edata.actTimeMs = received;
+    } else if (!kData->edata.connected)
         kData->edata.actTimeMs = 0;
     else
         kData->edata.actTimeMs = valueSample ? received : KnobData[index].edata.actTimeMs;
