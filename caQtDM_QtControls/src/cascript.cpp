@@ -30,6 +30,7 @@
 #undef isnan
 #endif
 
+#include <QDateTime>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -434,10 +435,13 @@ public slots:
                 return;
             }
             QVariantMap channel = it.value().toMap();
-            const QVariant timestamp = channel.take(QStringLiteral("timestamp"));
             QJSValue scriptChannel = newDictionary(m_engine);
-            scriptChannel.setProperty(QStringLiteral("timestamp"), timestamp.isValid()
-                ? QJSValue(timestamp.toDouble()) : QJSValue(QJSValue::NullValue));
+            for (const QString &key : {QStringLiteral("timestamp"), QStringLiteral("receivedTimestamp"),
+                                       QStringLiteral("displayTimestamp")}) {
+                const QVariant timestamp = channel.take(key);
+                scriptChannel.setProperty(key, timestamp.isValid()
+                    ? QJSValue(timestamp.toDouble()) : QJSValue(QJSValue::NullValue));
+            }
             QJSValue numericSnapshot;
             for (auto property = channel.constBegin(); property != channel.constEnd(); ++property) {
                 const QVariant &value = property.value();
@@ -795,7 +799,16 @@ void caScript::updateInputSample(int index, const QVariantMap &metadata, const Q
     if (index < 0 || index >= m_inputChannels.size()) return;
     const auto key = QStringLiteral("connected");
     const bool connectionChanged = m_inputMetadata.value(index).value(key) != metadata.value(key);
-    m_inputMetadata.insert(index, metadata);
+    QVariantMap sampleMetadata = metadata;
+    const QString received = QStringLiteral("receivedTimestamp");
+    const QString displayed = QStringLiteral("displayTimestamp");
+    if (metadata.value(key).toBool() && value.isValid() && metadata.value(received).isValid()) {
+        sampleMetadata.insert(displayed, QDateTime::currentMSecsSinceEpoch());
+    } else {
+        sampleMetadata.remove(received);
+        sampleMetadata.remove(displayed);
+    }
+    m_inputMetadata.insert(index, sampleMetadata);
     if (!metadata.value(key).toBool()) {
         updateInputReadiness(index, false, connectionChanged);
         return;

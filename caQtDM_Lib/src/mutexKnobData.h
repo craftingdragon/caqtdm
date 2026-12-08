@@ -73,7 +73,7 @@ public:
     bool getInternalOutputTarget(QWidget *widget, const QString &pv, bool waveform, knobData &target);
     static QString internalPvKey(QString pv);
     int GetMutexKnobDataSize();
-    void SetMutexKnobDataReceived(knobData *kData);
+    void SetMutexKnobDataReceived(knobData *kData, bool valueSample = true);
     knobData *getMutexKnobDataPV(QWidget *widget, QString pv);
 
     void timerEvent(QTimerEvent *);

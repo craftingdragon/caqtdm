@@ -405,7 +405,9 @@ void TestCaScript::inputReconfigurationClearsSnapshot()
     });
     widget.setInputChannels({{QStringLiteral("internal://new"), QStringLiteral("sample")}});
     widget.setScript(QStringLiteral(
-        "if (Object.keys(inputs.sample).join() !== 'timestamp' || inputs.sample.timestamp !== null)"
+        "if (Object.keys(inputs.sample).sort().join() !== 'displayTimestamp,receivedTimestamp,timestamp'"
+        " || inputs.sample.timestamp !== null || inputs.sample.receivedTimestamp !== null"
+        " || inputs.sample.displayTimestamp !== null)"
         " throw new Error('Stale input snapshot');"));
 
     QSignalSpy finished(&widget, &caScript::scriptFinished);
@@ -1300,20 +1302,28 @@ void TestCaScript::nativeTimestampSnapshot()
     widget.setScript("if (inputs.z.value !== 42 || inputs.z.timestamp !== 0 || inputs.a.timestamp !== null)"
                      " throw Error('Wrong timestamp snapshot');");
     widget.executeScript();
-    widget.updateInputSample(0, {{"connected", true}, {"timestamp", qint64(1700000000123LL)}}, 43);
+    widget.updateInputSample(0, {{"connected", true}, {"timestamp", qint64(1700000000123LL)},
+                                 {"receivedTimestamp", qint64(1700000000456LL)}}, 43);
     QTRY_COMPARE(finished.count(), 1);
     QVERIFY(finished.last().first().toBool());
 
-    widget.setScript("if (inputs.z.value !== 43 || inputs.z.timestamp !== 1700000000123)"
-                     " throw Error('Wrong next sample');");
-    widget.executeScript();
-    QTRY_COMPARE(finished.count(), 2);
-    QVERIFY(finished.last().first().toBool());
+    widget.setScript("if (inputs.z.value !== 43 || inputs.z.timestamp !== 1700000000123"
+                     " || inputs.z.receivedTimestamp !== 1700000000456 || typeof inputs.z.displayTimestamp !== 'number')"
+                     " throw Error('Wrong next sample');"
+                     " if (this.delivered !== undefined && this.delivered !== inputs.z.displayTimestamp)"
+                     " throw Error('Display timestamp changed without a sample');"
+                     " this.delivered = inputs.z.displayTimestamp;");
+    for (int run = 2; run <= 3; ++run) {
+        widget.executeScript();
+        QTRY_COMPARE(finished.count(), run);
+        QVERIFY(finished.last().first().toBool());
+    }
 
     widget.updateInputSample(0, {{"connected", false}}, {});
-    widget.setScript("if (inputs.z.timestamp !== null) throw Error('Disconnected timestamp');");
+    widget.setScript("if (inputs.z.timestamp !== null || inputs.z.receivedTimestamp !== null"
+                     " || inputs.z.displayTimestamp !== null) throw Error('Disconnected timestamp');");
     widget.executeScript();
-    QTRY_COMPARE(finished.count(), 3);
+    QTRY_COMPARE(finished.count(), 4);
     QVERIFY(finished.last().first().toBool());
 }
 

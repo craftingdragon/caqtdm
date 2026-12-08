@@ -120,7 +120,6 @@ char* myLimitedString (char * strng) {
         kData.edata.status = stsF->status; \
         kData.edata.valueCount = countx; \
     } \
-    kData.edata.actTimeMs = C_CurrentTimeMs(); \
     kData.edata.accessW = ca_write_access(args.chid); \
     kData.edata.accessR = ca_read_access(args.chid); \
     strcpy(kData.edata.fec, myLimitedString((char*) ca_host_name(args.chid))); \
@@ -252,7 +251,7 @@ static void access_rights_handler(struct access_rights_handler_args args)
     kData.edata.accessW = ca_write_access(args.chid);
     kData.edata.accessR = ca_read_access(args.chid);
     kData.edata.monitorCount = info->event;
-    C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
+    C_SetMutexKnobDataMetadataReceived(mutexKnobdataPtr, &kData);
     //printf("access rights callback %d %d %d\n",  kData.edata.accessW, kData.edata.accessR, kData.edata.monitorCount);
     return;
 }
@@ -504,8 +503,10 @@ static void displayCallback(struct event_handler_args args) {
 
         C_DataLock(mutexKnobdataPtr, &kData);
 
-        // A property update may arrive after a timestamped value sample.
-        const int updateSample = !kData.edata.timestampValid;
+        // Keep the current sample when refreshing control metadata.
+        const int updateSample = kData.edata.actTimeMs == 0;
+        const int hasInitialValue = updateSample && kData.edata.connected && args.count == 1
+            && kData.edata.nelm == 1 && kData.edata.fieldtype != DBF_CHAR && kData.edata.fieldtype != DBF_STRING;
         switch (ca_field_type(args.chid)) {
 
         case DBF_CHAR:
@@ -658,6 +659,7 @@ static void displayCallback(struct event_handler_args args) {
         if (status != ECA_NORMAL) {
             PRINT(printf("ca_add_array_event:\n"" %s\n", ca_message_text[CA_EXTRACT_MSG_NO(status)]));
         }
+        if (hasInitialValue) kData.edata.actTimeMs = C_CurrentTimeMs();
         C_SetMutexKnobData(mutexKnobdataPtr, kData.index, kData);
         info->event++;
 #else
@@ -669,13 +671,15 @@ static void displayCallback(struct event_handler_args args) {
             if (status != ECA_NORMAL) {
                 PRINT(printf("ca_add_array_event:\n"" %s\n", ca_message_text[CA_EXTRACT_MSG_NO(status)]));
             }
+            if (hasInitialValue) kData.edata.actTimeMs = C_CurrentTimeMs();
             C_SetMutexKnobData(mutexKnobdataPtr, kData.index, kData);
             info->event++;
         } else {
             printf("display info event nr=%d\n", info->event);
             kData.edata.displayCount = info->event-2;
             kData.edata.monitorCount = info->event-1;
-            C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
+            if (hasInitialValue) C_SetMutexKnobDataReceived(mutexKnobdataPtr, &kData);
+            else C_SetMutexKnobDataMetadataReceived(mutexKnobdataPtr, &kData);
         }
 #endif
         C_DataUnlock(mutexKnobdataPtr, &kData);

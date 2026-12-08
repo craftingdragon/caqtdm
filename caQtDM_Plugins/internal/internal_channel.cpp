@@ -435,6 +435,7 @@ bool InternalChannel::configure(const QString &json, QString *errorString)
     updateAlarmState();
     m_elapsedMs = 0;
     needsPublish = true;
+    valuePending = true;
     m_configured = true;
     configJson = normalizedJson(json);
     // the first configuration is the channel's real connect: force
@@ -542,6 +543,7 @@ void InternalChannel::tick()
 
     updateAlarmState();
     needsPublish = true;
+    valuePending = true;
 }
 
 bool InternalChannel::advance(int elapsedMs)
@@ -653,6 +655,7 @@ void InternalChannel::setFieldValue(Field field, double rdata, qint32 idata, con
     case FieldNord:
         if(isMatrix()) return;   // fixed element count
         nord = qBound(0, (idata != 0) ? (int) idata : (int) rdata, nelm);
+        valuePending = true;
         break;
     case FieldNelm: // read only
         return;
@@ -784,6 +787,7 @@ void InternalChannel::setValue(double rdata, qint32 idata, const QString &sdata)
         m_elapsedMs = 0;
         updateAlarmState();
         needsPublish = true;
+        valuePending = true;
         return;
     }
 
@@ -822,6 +826,7 @@ void InternalChannel::setValue(double rdata, qint32 idata, const QString &sdata)
     m_elapsedMs = 0;
     updateAlarmState();
     needsPublish = true;
+    valuePending = true;
 }
 
 void InternalChannel::setWave(const QVector<double> &values)
@@ -833,6 +838,7 @@ void InternalChannel::setWave(const QVector<double> &values)
         if(count > 0) setCurrentValue(m_waveOverride.at(0));
         updateAlarmState();
         needsPublish = true;
+        valuePending = true;
         return;
     }
     m_byteWaveOverride.clear();
@@ -842,6 +848,7 @@ void InternalChannel::setWave(const QVector<double> &values)
     if(!values.isEmpty()) setCurrentValue(values.at(0));
     updateAlarmState();
     needsPublish = true;
+    valuePending = true;
 }
 
 bool InternalChannel::setByteWave(const char *data, int count)
@@ -854,6 +861,7 @@ bool InternalChannel::setByteWave(const char *data, int count)
     setCurrentValue(static_cast<unsigned char>(m_byteWaveOverride.at(0)));
     updateAlarmState();
     needsPublish = true;
+    valuePending = true;
     return true;
 }
 

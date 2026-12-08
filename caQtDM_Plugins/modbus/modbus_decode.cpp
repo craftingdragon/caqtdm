@@ -440,7 +440,7 @@ void modbus_decode::device_reply_data()
                             knobData *kData=mutexknobdataP->GetMutexKnobDataPtr(index);
                             kData->edata.severity=INVALID_ALARM;
                             kData->edata.monitorCount++;
-                            mutexknobdataP->SetMutexKnobDataReceived(kData);
+                            mutexknobdataP->SetMutexKnobDataReceived(kData, false);
                         }
                     }
                 }
@@ -860,7 +860,7 @@ void modbus_decode::handle_pvReconnect(knobData *kData)
     kData->edata.connected=true;
     kData->edata.monitorCount++;
     mutexknobdataP->SetMutexKnobData(kData->index, *kData);
-    mutexknobdataP->SetMutexKnobDataReceived(kData);
+    mutexknobdataP->SetMutexKnobDataReceived(kData, false);
 
 }
 

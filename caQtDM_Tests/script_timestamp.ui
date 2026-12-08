@@ -3,10 +3,10 @@
  <class>ScriptTimestamp</class>
  <widget class="QWidget" name="ScriptTimestamp">
   <property name="geometry">
-   <rect><x>0</x><y>0</y><width>545</width><height>195</height></rect>
+   <rect><x>0</x><y>0</y><width>545</width><height>255</height></rect>
   </property>
   <property name="windowTitle">
-   <string>caScript native timestamp</string>
+   <string>caScript timestamps</string>
   </property>
   <layout class="QVBoxLayout" name="layout">
    <item>
@@ -69,6 +69,30 @@
        <property name="readOnly"><bool>true</bool></property>
       </widget>
      </item>
+     <item row="3" column="0">
+      <widget class="QLabel" name="receivedLabel">
+       <property name="text"><string>Received UTC</string></property>
+      </widget>
+     </item>
+     <item row="3" column="1">
+      <widget class="caLineEdit" name="receivedTimestamp">
+       <property name="minimumSize"><size><width>120</width><height>24</height></size></property>
+       <property name="channel"><string notr="true">internal://$(P=scriptTimestamp):RECEIVED</string></property>
+       <property name="readOnly"><bool>true</bool></property>
+      </widget>
+     </item>
+     <item row="4" column="0">
+      <widget class="QLabel" name="displayedLabel">
+       <property name="text"><string>Displayed UTC</string></property>
+      </widget>
+     </item>
+     <item row="4" column="1">
+      <widget class="caLineEdit" name="displayedTimestamp">
+       <property name="minimumSize"><size><width>120</width><height>24</height></size></property>
+       <property name="channel"><string notr="true">internal://$(P=scriptTimestamp):DISPLAYED</string></property>
+       <property name="readOnly"><bool>true</bool></property>
+      </widget>
+     </item>
     </layout>
    </item>
    <item>
@@ -80,31 +104,46 @@
       <string notr="true">[{"alias":"sample","channel":"$(PV)"}]</string>
      </property>
      <property name="outputChannels">
-      <string notr="true">[{"alias":"utc","channel":"internal://$(P=scriptTimestamp):UTC"},{"alias":"local","channel":"internal://$(P=scriptTimestamp):LOCAL"},{"alias":"previous","channel":"internal://$(P=scriptTimestamp):PREVIOUS"}]</string>
+      <string notr="true">[{"alias":"utc","channel":"internal://$(P=scriptTimestamp):UTC"},{"alias":"local","channel":"internal://$(P=scriptTimestamp):LOCAL"},{"alias":"previous","channel":"internal://$(P=scriptTimestamp):PREVIOUS"},{"alias":"received","channel":"internal://$(P=scriptTimestamp):RECEIVED"},{"alias":"displayed","channel":"internal://$(P=scriptTimestamp):DISPLAYED"}]</string>
      </property>
      <property name="script">
-      <string notr="true">const timestamp = inputs.sample.timestamp;
-if (timestamp === null) {
-    outputs.utc.value = "Timestamp unavailable";
-    outputs.local.value = "Timestamp unavailable";
+      <string notr="true">const unavailable = "Timestamp unavailable";
+
+function dateFromTimestamp(time) {
+    if (typeof time !== "number") return null;
+    const date = new Date(time);
+    return Number.isFinite(date.getTime()) ? date : null;
+}
+
+function formatUtc(time, fallback) {
+    const date = dateFromTimestamp(time);
+    return date ? date.toISOString() : fallback;
+}
+
+const timestamp = inputs.sample.timestamp;
+const date = dateFromTimestamp(timestamp);
+if (!date) {
+    outputs.utc.value = unavailable;
+    outputs.local.value = unavailable;
 } else {
     if (timestamp !== this.latestTimestamp) {
         this.previousTimestamp = this.latestTimestamp;
         this.latestTimestamp = timestamp;
     }
-    const date = new Date(timestamp);
     const offsetMinutes = -date.getTimezoneOffset();
     const absoluteOffset = Math.abs(offsetMinutes);
     const pad = value => String(value).padStart(2, "0");
     const offset = (offsetMinutes &lt; 0 ? "-" : "+")
         + pad(Math.floor(absoluteOffset / 60)) + ":" + pad(absoluteOffset % 60);
-    const local = new Date(timestamp + offsetMinutes * 60000).toISOString().slice(0, -1) + offset;
+    const local = dateFromTimestamp(timestamp + offsetMinutes * 60000);
     outputs.utc.value = date.toISOString();
-    outputs.local.value = local + " (" + viewer.timeZone + ")";
+    outputs.local.value = local
+        ? local.toISOString().slice(0, -1) + offset + " (" + viewer.timeZone + ")"
+        : unavailable;
 }
-outputs.previous.value = typeof this.previousTimestamp === "number"
-    ? new Date(this.previousTimestamp).toISOString()
-    : "No previous timestamp";</string>
+outputs.previous.value = formatUtc(this.previousTimestamp, "No previous timestamp");
+outputs.received.value = formatUtc(inputs.sample.receivedTimestamp, unavailable);
+outputs.displayed.value = formatUtc(inputs.sample.displayTimestamp, unavailable);</string>
      </property>
     </widget>
    </item>
@@ -133,6 +172,20 @@ outputs.previous.value = typeof this.previousTimestamp === "number"
    <property name="variable"><string notr="true">$(P=scriptTimestamp):PREVIOUS</string></property>
    <property name="dataType"><enum>genSoftPV::String</enum></property>
    <property name="value"><string>No previous timestamp</string></property>
+   <property name="persistent"><bool>false</bool></property>
+  </widget>
+  <widget class="genSoftPV" name="receivedDefinition">
+   <property name="visible"><bool>false</bool></property>
+   <property name="variable"><string notr="true">$(P=scriptTimestamp):RECEIVED</string></property>
+   <property name="dataType"><enum>genSoftPV::String</enum></property>
+   <property name="value"><string>Timestamp unavailable</string></property>
+   <property name="persistent"><bool>false</bool></property>
+  </widget>
+  <widget class="genSoftPV" name="displayedDefinition">
+   <property name="visible"><bool>false</bool></property>
+   <property name="variable"><string notr="true">$(P=scriptTimestamp):DISPLAYED</string></property>
+   <property name="dataType"><enum>genSoftPV::String</enum></property>
+   <property name="value"><string>Timestamp unavailable</string></property>
    <property name="persistent"><bool>false</bool></property>
   </widget>
  </widget>

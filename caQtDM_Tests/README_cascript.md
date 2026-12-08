@@ -5,7 +5,7 @@
 | [`script_debug.ui`](script_debug.ui) | Compare all four caScript display modes without an IOC. | [Scenarios and expected results](#debug-display) |
 | `script_scalar_outputs.ui` | EPICS score × Internal factor; metadata. | [Expected values and inputs](script_scalar_outputs.md) |
 | [`script_macros.ui`](script_macros.ui) | Macro-expanded input and output bindings using only internal PVs. | [Launch and expected results](#macro-bindings) |
-| [`script_timestamp.ui`](script_timestamp.ui) | Native timestamp of a PV selected at launch. | [Launch and expected results](#native-timestamp) |
+| [`script_timestamp.ui`](script_timestamp.ui) | Source, receive, and display timestamps of a PV selected at launch. | [Launch and expected results](#native-timestamp) |
 | `script_mandelbrot.ui` | Explore the Apfelmännchen with live rendering, palettes, zoom, and pan. | [Launch and expected image](#mandelbrot) |
 | `script_median.ui` | Median and count above a threshold. | [Test data and waveform limitation](script_median.md) |
 | `script_conversions.ui` | Seven-by-seven scalar conversion matrix, decoding and array rejection in tabs. | [Inputs and expected results](script_conversions.md) |
@@ -69,6 +69,9 @@ the viewer's time-zone ID and the UTC offset at the time of the sample.
 Without a supported source timestamp, the panel shows **Timestamp unavailable**.
 **Previous UTC** shows the previous distinct timestamp. Repeated reads of the
 same timestamp and unavailable timestamps leave the history in place.
+**Received UTC** shows when the viewer accepted the value. **Displayed UTC**
+shows when the viewer delivered it to caScript. Both work with inputs that
+provide only a value, for example an `internal://` counter.
 
 ## Mandelbrot
 

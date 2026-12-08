@@ -110,6 +110,7 @@ void InternalPlugin::publishChannel(const QString &key, InternalChannel *channel
         publishIndex(channel, index);
     }
     channel->controlInfoChanged = false;
+    channel->valuePending = false;
 }
 
 void InternalPlugin::publishIndex(InternalChannel *channel, int index)
@@ -127,13 +128,15 @@ void InternalPlugin::publishIndex(InternalChannel *channel, int index)
         kData->edata.initialize = true;
         qCDebug(internalLog) << "control info changed, forcing initialize=true for index" << index;
     }
-    channel->fillKnobDataField(kData, monitorFields.value(index, InternalChannel::FieldVal));
+    const auto field = monitorFields.value(index, InternalChannel::FieldVal);
+    const bool valueSample = channel->isConfigured() && (field != InternalChannel::FieldVal
+        || channel->valuePending || kData->edata.actTimeMs == 0);
+    channel->fillKnobDataField(kData, field);
     kData->edata.monitorCount++;
-    kData->edata.actTimeMs = QDateTime::currentMSecsSinceEpoch();
     mutexknobdataP->SetMutexKnobData(kData->index, *kData);
     if(lockable) mutexknobdataP->DataUnlock(kData);
     // A direct display update may lock the buffer to read it.
-    mutexknobdataP->SetMutexKnobDataReceived(kData);
+    mutexknobdataP->SetMutexKnobDataReceived(kData, valueSample);
 }
 
 // where a channel definition comes from, for the duplicate definition message

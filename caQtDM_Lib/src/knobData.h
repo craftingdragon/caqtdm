@@ -72,7 +72,7 @@ typedef struct _epicsData {
     long long    lastTimeMs;            /* last displayed time */
     long long    timestampMs;           /* source timestamp in Unix milliseconds */
     int          timestampValid;        /* source timestamp is available */
-    long long    actTimeMs;               /* receive time */
+    long long    actTimeMs;            /* viewer receipt in Unix milliseconds, zero before a sample */
     int          repRate;               /* repetition rate for this channel, default will be 5Hz */
     int          ntType;                /* enum ntType, NT_NONE for classic channels */
     int          dimCount;              /* 0 = scalar/vector, 2 = matrix */

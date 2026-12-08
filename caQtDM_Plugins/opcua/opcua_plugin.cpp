@@ -347,7 +347,7 @@ int OPCUAPlugin::pvAddMonitor(int index, knobData *kData, int rate, int skip)
                                      updateKnobDataWithAccessLevel(kData, readAccess, writeAccess);
                                      updateEpicsWaveformAttributePVs(kData.pv, kData);
 
-                                     m_mutexKnobDataP->SetMutexKnobDataReceived(&kData);
+                                     m_mutexKnobDataP->SetMutexKnobDataReceived(&kData, false);
                                  }
                              });
 
@@ -398,7 +398,7 @@ int OPCUAPlugin::pvAddMonitor(int index, knobData *kData, int rate, int skip)
                                      kData.edata.severity = INVALID_ALARM;
                                      kData.edata.status = 1; // READ_ALARM
                                      m_mutexKnobDataP->SetMutexKnobData(kData.index, kData);
-                                     m_mutexKnobDataP->SetMutexKnobDataReceived(&kData);
+                                     m_mutexKnobDataP->SetMutexKnobDataReceived(&kData, false);
                                  }
                              });
 

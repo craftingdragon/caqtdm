@@ -851,7 +851,10 @@ void TestCaQtDM_Lib::scriptInvalidWaveformClearsReadiness()
     caScript script(m_parentAS);
     script.setExecutionMode(caScript::DataDriven);
     script.setInputChannels({{"internal://scriptInvalidWave", "sample"}});
-    script.setScript("if (inputs.sample.value.length !== 3) throw Error('bad sample');");
+    script.setScript("if (inputs.sample.value.length !== 3 || inputs.sample.timestamp !== null"
+                     " || typeof inputs.sample.receivedTimestamp !== 'number'"
+                     " || inputs.sample.displayTimestamp < inputs.sample.receivedTimestamp)"
+                     " throw Error('bad sample');");
     m_caQtDM_Lib->HandleWidget(&script, "", false, false);
     QSignalSpy updates(&script, &caScript::inputValueUpdated);
     QMetaObject::invokeMethod(m_internalPlugin, "updateChannels", Qt::DirectConnection);
@@ -870,7 +873,13 @@ void TestCaQtDM_Lib::scriptInvalidWaveformClearsReadiness()
     script.executeScript(); // Would set the widget busy immediately if the old sample were still ready.
     QSignalSpy warnings(&script, &caScript::scriptWarning);
     const knobData valid = *record;
-    m_caQtDM_Lib->Callback_UpdateWidget(valid.index, &script, "", "", "", valid);
+    updates.clear();
+    {
+        QMutexLocker lock(static_cast<QMutex *>(valid.mutex));
+        m_caQtDM_Lib->Callback_UpdateWidget(valid.index, &script, "", "", "", valid);
+        QVERIFY(updates.isEmpty());
+    }
+    QTRY_COMPARE(updates.count(), 1);
     script.executeScript();
     QTRY_COMPARE(finished.count(), 2);
     QVERIFY(finished.last().first().toBool());
@@ -1423,8 +1432,17 @@ void TestCaQtDM_Lib::scriptReceivesMetadata()
     QCOMPARE(input->edata.dim[0], matrix ? 2 : 0);
 }
 
+void TestCaQtDM_Lib::nativeTimestampFollowsMonitorSample_data()
+{
+    QTest::addColumn<bool>("direct");
+    QTest::newRow("direct") << true;
+    QTest::newRow("timed") << false;
+}
+
 void TestCaQtDM_Lib::nativeTimestampFollowsMonitorSample()
 {
+    QFETCH(bool, direct);
+    m_mutexKnobData->UpdateMechanism(direct ? MutexKnobData::UpdateDirect : MutexKnobData::UpdateTimed);
     caScript script(m_parentAS);
     script.setInputChannels({{"test", "sample"}});
     m_caQtDM_Lib->HandleWidget(&script, "", false, false);
@@ -1433,29 +1451,57 @@ void TestCaQtDM_Lib::nativeTimestampFollowsMonitorSample()
     knobData monitor = m_mutexKnobData->GetMutexKnobData(index);
     monitor.edata.connected = true;
     monitor.edata.fieldtype = caDOUBLE;
+    m_mutexKnobData->SetMutexKnobDataReceived(&monitor, false);
+    QCOMPARE(m_mutexKnobData->GetMutexKnobData(index).edata.actTimeMs, 0LL);
+
+    QSignalSpy updated(&script, &caScript::inputValueUpdated);
+    monitor.edata.rvalue = 41;
+    monitor.edata.monitorCount++;
+    m_mutexKnobData->SetMutexKnobDataReceived(&monitor);
     monitor.edata.rvalue = 42;
     monitor.edata.timestampValid = true;
     monitor.edata.timestampMs = 1700000000123LL;
     monitor.edata.monitorCount++;
-    QSignalSpy updated(&script, &caScript::inputValueUpdated);
     m_mutexKnobData->SetMutexKnobDataReceived(&monitor);
+    QCOMPARE(updated.count(), direct ? 2 : 0);
 
     const epicsData sample = m_mutexKnobData->GetMutexKnobData(index).edata;
     QVERIFY(sample.timestampValid);
     QCOMPARE(sample.timestampMs, 1700000000123LL);
+    QVERIFY(sample.actTimeMs > 0);
+    QTRY_COMPARE(updated.count(), direct ? 2 : 1);
 
-    QTRY_VERIFY(!updated.isEmpty());
+    // The metadata sender must not refresh or replace the receive time.
+    monitor = m_mutexKnobData->GetMutexKnobData(index);
+    monitor.edata.accessW = true;
+    monitor.edata.monitorCount++;
+    monitor.edata.actTimeMs = 0;
+    m_mutexKnobData->SetMutexKnobDataReceived(&monitor, false);
+    QCOMPARE(m_mutexKnobData->GetMutexKnobData(index).edata.actTimeMs, sample.actTimeMs);
+    QTRY_COMPARE(updated.count(), direct ? 3 : 2);
+
     QSignalSpy finished(&script, &caScript::scriptFinished);
-    script.setScript("if (inputs.sample.value !== 42 || inputs.sample.timestamp !== 1700000000123)"
-                     " throw Error('Wrong monitor sample');");
+    script.setScript(QStringLiteral(
+        "const sample = inputs.sample;"
+        "if (sample.value !== 42 || sample.timestamp !== 1700000000123 || !sample.accessW"
+        " || sample.receivedTimestamp !== %1 || typeof sample.displayTimestamp !== 'number'"
+        " || sample.displayTimestamp < sample.receivedTimestamp)"
+        " throw Error('Wrong monitor sample');").arg(sample.actTimeMs));
     script.executeScript();
     QTRY_COMPARE(finished.count(), 1);
     QVERIFY(finished.last().first().toBool());
 
     m_mutexKnobData->SetMutexKnobDataConnected(index, false);
     QVERIFY(!m_mutexKnobData->GetMutexKnobData(index).edata.timestampValid);
+    QCOMPARE(m_mutexKnobData->GetMutexKnobData(index).edata.actTimeMs, 0LL);
     m_mutexKnobData->SetMutexKnobDataConnected(index, true);
     QVERIFY(!m_mutexKnobData->GetMutexKnobData(index).edata.timestampValid);
+    QCOMPARE(m_mutexKnobData->GetMutexKnobData(index).edata.actTimeMs, 0LL);
+    script.setScript("if (inputs.sample.receivedTimestamp !== null || inputs.sample.displayTimestamp !== null)"
+                     " throw Error('Stale delivery timestamps');");
+    script.executeScript();
+    QTRY_COMPARE(finished.count(), 2);
+    QVERIFY(finished.last().first().toBool());
 }
 
 void TestCaQtDM_Lib::scriptReceivesConnectionAndAccessChanges()

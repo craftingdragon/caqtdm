@@ -910,7 +910,12 @@ void PVAInterface::monitorEvent(MonitorPtr const & monitor)
             }
             fillNtMetadata();
             qCDebug(::epics4Log) << "update" << kData.pv << kData.index << kData.pluginFlavor << kData.dispName <<kData.edata.rvalue << kData.edata.ivalue;
-            mutexKnobData->SetMutexKnobDataReceived(&kData);
+            const PVFieldPtr value = pvStructure->getSubField("value");
+            const auto &changed = *monitorElement->changedBitSet;
+            const int firstChanged = value ? changed.nextSetBit(value->getFieldOffset()) : -1;
+            const bool valueSample = value && (changed.get(0)
+                || (firstChanged >= 0 && size_t(firstChanged) < value->getNextFieldOffset()));
+            mutexKnobData->SetMutexKnobDataReceived(&kData, valueSample);
         } catch (std::exception &e) {
             qCCritical(::epics4Log) << "PVAInterface::monitorEvent" << kData.pv << "exception" << e.what();
         }
@@ -1038,7 +1043,7 @@ void PVAInterface::gotInterface()
         kData.edata.accessR = 1;
         kData.edata.accessW = 1;
         fillNtMetadata();
-        mutexKnobData->SetMutexKnobDataReceived(&kData);
+        mutexKnobData->SetMutexKnobDataReceived(&kData, false);
 
         mutexKnobData->DataUnlock(&kData);
         callbackType = createMonitor_t;
@@ -1155,7 +1160,7 @@ void PVAInterface::gotDisplayControl(PVStructurePtr const & pvStructure)
         kData.edata.units[len] = '\0';
     }
     fillNtMetadata();
-    mutexKnobData->SetMutexKnobDataReceived(&kData);
+    mutexKnobData->SetMutexKnobDataReceived(&kData, false);
 
     mutexKnobData->DataUnlock(&kData);
     callbackType = createMonitor_t;
@@ -1221,7 +1226,7 @@ void PVAInterface::gotEnum(PVStructurePtr const & pvStructure)
     kData.edata.accessW = 1;
     fillNtMetadata();
 
-    mutexKnobData->SetMutexKnobDataReceived(&kData);
+    mutexKnobData->SetMutexKnobDataReceived(&kData, false);
 
     mutexKnobData->DataUnlock(&kData);
     callbackType = createMonitor_t;

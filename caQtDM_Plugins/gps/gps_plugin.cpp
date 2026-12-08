@@ -275,7 +275,7 @@ int gpsPlugin::pvAddMonitor(int index, knobData *kData, int rate, int skip) {
     kData->edata.accessW = writeable;
     kData->edata.monitorCount++;
     mutexknobdataP->SetMutexKnobData(kData->index, *kData);
-    mutexknobdataP->SetMutexKnobDataReceived(kData);
+    mutexknobdataP->SetMutexKnobDataReceived(kData, false);
 
 
     return true;

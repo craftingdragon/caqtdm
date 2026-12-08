@@ -322,6 +322,7 @@ void MutexKnobData::RemoveSoftPV(QString pv, QWidget *w, int indx)
  */
 void MutexKnobData::UpdateSoftPV(QString pv, double value, QWidget *w, int dataIndex, int dataCount)
 {
+    const qint64 received = QDateTime::currentMSecsSinceEpoch();
     // update the right data
     //char asc[MAXPVLEN+20];
     //sprintf(asc, "%s_%p", qasc(pv),  w);
@@ -339,6 +340,7 @@ void MutexKnobData::UpdateSoftPV(QString pv, double value, QWidget *w, int dataI
         if(dataCount <= 1) {
             qCDebug(mutexKnobDataLog) << "updateSoftPV --  single" << ptr->index << "for name" << ptr->pv << "with value=" << value << "dataIndex=" << dataIndex << "dataCount=" << dataCount ;
             ptr->edata.rvalue = value;
+            ptr->edata.actTimeMs = received;
             ptr->edata.connected = true;
 
         // waveform
@@ -354,7 +356,10 @@ void MutexKnobData::UpdateSoftPV(QString pv, double value, QWidget *w, int dataI
             ptr->edata.valueCount = dataCount;
             qCDebug(mutexKnobDataLog) << "updateSoftPV -- pv" << pv << "wave dataindex" << dataIndex << "with value " << value << dataCount;
             double *data = (double *) ptr->edata.dataB;
-            if (data) data[dataIndex] = value;
+            if (data) {
+                data[dataIndex] = value;
+                ptr->edata.actTimeMs = received;
+            }
         }
     }
 
@@ -386,6 +391,7 @@ void MutexKnobData::UpdateSoftPV(QString pv, double value, QWidget *w, int dataI
                     KnobData[indx].edata.valueCount = dataCount;
                     KnobData[indx].edata.rvalue = value;
                 }
+                KnobData[indx].edata.actTimeMs = received;
                 KnobData[indx].edata.fieldtype = caDOUBLE;
                 KnobData[indx].edata.precision = 3;
                 KnobData[indx].edata.connected = true;
@@ -430,8 +436,10 @@ knobData MutexKnobData::GetMutexKnobData(int index)
 void MutexKnobData::clearChannelTimestamp(int index)
 {
     QMutexLocker locker(&mutex);
-    if (index >= 0 && index < KnobDataArraySize && KnobData[index].index == index)
+    if (index >= 0 && index < KnobDataArraySize && KnobData[index].index == index) {
         KnobData[index].edata.timestampValid = false;
+        KnobData[index].edata.actTimeMs = 0;
+    }
 }
 
 QString MutexKnobData::formatChannelTimestamp(qint64 unixMilliseconds)
@@ -616,14 +624,20 @@ extern "C" long long C_CurrentTimeMs() {
 /**
  * update array with the received data
  */
-void MutexKnobData::SetMutexKnobDataReceived(knobData *kData) {
+void MutexKnobData::SetMutexKnobDataReceived(knobData *kData, bool valueSample) {
+    const qint64 received = QDateTime::currentMSecsSinceEpoch();
     char units[40];
     char fec[40];
     char dataString[STRING_EXCHANGE_SIZE];
     double diff;
     QMutexLocker locker(&mutex);
     int index = kData->index;
-    if (!kData->edata.connected) kData->edata.timestampValid = false;
+    if (!kData->edata.connected) {
+        kData->edata.timestampValid = false;
+        kData->edata.actTimeMs = 0;
+    } else {
+        kData->edata.actTimeMs = valueSample ? received : KnobData[index].edata.actTimeMs;
+    }
     memcpy(&KnobData[index].edata, &kData->edata, sizeof(epicsData));
 
     /*****************************************************************************************/
@@ -639,10 +653,10 @@ void MutexKnobData::SetMutexKnobDataReceived(knobData *kData) {
     }
 
     // calculate after 5 seconds our statistics
-    diff = QDateTime::currentMSecsSinceEpoch() / 1000.0 - monitorTimingMs / 1000.0;
+    diff = (received - monitorTimingMs) / 1000.0;
 
     if(diff >= 5.0) {
-        monitorTimingMs = QDateTime::currentMSecsSinceEpoch();
+        monitorTimingMs = received;
         nbMonitorsPerSecond = (int) (nbMonitors/diff);
         nbMonitors = 0;
         // remember monitor count for all monitors
@@ -680,8 +694,9 @@ void MutexKnobData::SetMutexKnobDataReceived(knobData *kData) {
             }
 
             kData->edata.displayCount = kData->edata.monitorCount;
+            const knobData snapshot = KnobData[index];
             locker.unlock();
-            UpdateWidget(index, dispW, units, fec, dataString, KnobData[index]);
+            UpdateWidget(index, dispW, units, fec, dataString, snapshot);
             kData->edata.lastTimeMs = QDateTime::currentMSecsSinceEpoch();
             kData->edata.initialize = false;
             displayCount++;
@@ -723,6 +738,12 @@ void MutexKnobData::initHighestCountPV()
 extern "C" MutexKnobData* C_SetMutexKnobDataReceived(MutexKnobData* p, knobData *kData)
 {
     p->SetMutexKnobDataReceived(kData);
+    return p;
+}
+
+extern "C" MutexKnobData* C_SetMutexKnobDataMetadataReceived(MutexKnobData* p, knobData *kData)
+{
+    p->SetMutexKnobDataReceived(kData, false);
     return p;
 }
 //*********************************************************************************************************************
@@ -811,6 +832,7 @@ void MutexKnobData::timerEvent(QTimerEvent *)
                     }
 
                     kPtr->edata.connected = true;
+                    kPtr->edata.actTimeMs = ptr->edata.actTimeMs;
 
                     // when no update then when any monitors for calculation increase monitorcount when underlying pv changes or when its calculates on itsself
                     QWidget *w1 =  (QWidget*) kPtr->dispW;
@@ -860,8 +882,9 @@ void MutexKnobData::timerEvent(QTimerEvent *)
                 }
 
                 kPtr->edata.displayCount = kPtr->edata.monitorCount;
+                const knobData snapshot = *kPtr;
                 locker.unlock();
-                UpdateWidget(index, dispW, units, fec, dataString, KnobData[index]);
+                UpdateWidget(index, dispW, units, fec, dataString, snapshot);
                 kPtr->edata.lastTimeMs = QDateTime::currentMSecsSinceEpoch();
                 kPtr->edata.initialize = false;
                 displayCount++;
@@ -902,17 +925,21 @@ void MutexKnobData::SetMutexKnobDataConnected(int index, int connected)
     if( KnobData[index].index == -1) return;
 
     KnobData[index].edata.connected = connected;
-    if (!connected) KnobData[index].edata.timestampValid = false;
+    if (!connected) {
+        KnobData[index].edata.timestampValid = false;
+        KnobData[index].edata.actTimeMs = 0;
+    }
 
 #ifdef epics4
     connectInfoShort *tmp = (connectInfoShort *) KnobData[index].edata.info;
     if (tmp != (connectInfoShort *) Q_NULLPTR) tmp->connected = connected;
 #endif
 
+    const knobData snapshot = KnobData[index];
     locker.unlock();
 
     if(!connected) {
-        UpdateWidget(index, (QWidget*)KnobData[index].dispW, (char*) " ", (char*) " ",  (char*) " ", KnobData[index]);
+        UpdateWidget(index, (QWidget*)snapshot.dispW, (char*) " ", (char*) " ", (char*) " ", snapshot);
     }
 
 }

@@ -4825,6 +4825,7 @@ int CaQtDM_Lib::addMonitor(QWidget *thisW, knobData *kData, QString pv, QWidget 
     kData->edata.monitorCount = 0;
     kData->edata.displayCount = 0;
     kData->edata.timestampValid = false;
+    kData->edata.actTimeMs = 0;
     kData->edata.precision = 0; //default
     kData->edata.units[0] = '\0';
     kData->edata.dataB =(void*) Q_NULLPTR;
@@ -6724,11 +6725,13 @@ void CaQtDM_Lib::Callback_UpdateWidget(int indx, QWidget *w,
                 // A synchronous publisher can still hold the mutex on this thread.
                 const QPointer<caScript> target(scriptWidget);
                 const int monitorCount = data.edata.monitorCount;
-                QTimer::singleShot(1, this, [this, target, indx, monitorCount, units, fec, String] {
+                const qint64 received = data.edata.actTimeMs;
+                QTimer::singleShot(1, this, [this, target, indx, monitorCount, received, units, fec, String] {
                     if (!target || !AllowsUpdate) return;
                     const knobData current = mutexKnobDataP->GetMutexKnobData(indx);
                     if (current.index == indx && current.dispW == target.data()
-                        && current.edata.monitorCount == monitorCount) {
+                        && current.edata.monitorCount == monitorCount
+                        && current.edata.actTimeMs == received) {
                         Callback_UpdateWidget(indx, target.data(), units, fec, String, current);
                     }
                 });
@@ -6737,7 +6740,8 @@ void CaQtDM_Lib::Callback_UpdateWidget(int indx, QWidget *w,
             const knobData current = mutexKnobDataP->GetMutexKnobData(indx);
             if (current.index != indx || current.dispW != scriptWidget || current.mutex != data.mutex
                 || current.edata.monitorCount != data.edata.monitorCount || current.edata.dataB != data.edata.dataB
-                || current.edata.connected != data.edata.connected) return;
+                || current.edata.connected != data.edata.connected
+                || current.edata.actTimeMs != data.edata.actTimeMs) return;
         }
 
         QVariantMap metadata = {
@@ -6784,6 +6788,8 @@ void CaQtDM_Lib::Callback_UpdateWidget(int indx, QWidget *w,
         const int input = data.specData[0];
         if (data.edata.connected && !data.soft && data.edata.timestampValid)
             metadata.insert(QStringLiteral("timestamp"), QVariant::fromValue(qint64(data.edata.timestampMs)));
+        if (data.edata.connected && data.edata.actTimeMs)
+            metadata.insert(QStringLiteral("receivedTimestamp"), QVariant::fromValue(qint64(data.edata.actTimeMs)));
         if (!data.edata.connected) {
             scriptWidget->updateInputSample(input, metadata, QVariant());
             return;
