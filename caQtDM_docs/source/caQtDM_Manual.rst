@@ -2948,19 +2948,19 @@ has no equivalent in MEDM
       milliseconds and a numeric UTC offset. For EPICS Channel Access, it can
       request a fresh timestamp when no cached connection is available.
 
-      ``inputs[key].receivedTimestamp`` is when the viewer accepted the value,
-      before any monitor throttling or GUI queueing. A metadata-only change,
-      such as an access-rights update, keeps the original receive time.
-      ``inputs[key].displayTimestamp`` is when the GUI thread delivered the value
-      to this caScript input. If the viewer delivers a cached value again, its
-      display time can advance while the receive time stays the same.
+      ``inputs[key].receivedTimestamp`` is when the viewer accepted the update,
+      before monitor throttling or GUI queueing. For EPICS Channel Access this
+      includes metadata and access-rights updates. Other plugins keep the
+      receive time of the value sample during metadata-only updates.
+      ``inputs[key].displayTimestamp`` is when the GUI thread delivered the
+      snapshot to this caScript input.
 
       Both fields use the viewer's clock and return Unix milliseconds or
-      ``null`` before the first sample and after disconnect. They are available
-      even when the source timestamp is unavailable. Reading the same script
+      ``null`` when unavailable, including when the input is disconnected.
+      They can be available without a source timestamp. Reading the same script
       snapshot again keeps both times. When both are present,
-      ``displayTimestamp - receivedTimestamp`` gives the viewer-side delivery
-      delay in milliseconds, subject to adjustments of the system clock.
+      ``displayTimestamp - receivedTimestamp`` gives the elapsed time between
+      the recorded receipt and delivery, subject to system clock adjustments.
 
       Text values use UTF-8 display decoding. An IOC can send Latin-1 or
       UTF-8. Choose ``inputs[key].fromLatin1()`` or

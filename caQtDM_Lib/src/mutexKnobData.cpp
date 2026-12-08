@@ -632,12 +632,16 @@ void MutexKnobData::SetMutexKnobDataReceived(knobData *kData, bool valueSample) 
     double diff;
     QMutexLocker locker(&mutex);
     int index = kData->index;
-    if (!kData->edata.connected) {
+    if (!kData->edata.connected)
         kData->edata.timestampValid = false;
+
+    // Channel Access tracks activity, including property and access-rights updates.
+    if (qstrcmp(kData->pluginName, "epics3") == 0)
+        kData->edata.actTimeMs = received;
+    else if (!kData->edata.connected)
         kData->edata.actTimeMs = 0;
-    } else {
+    else
         kData->edata.actTimeMs = valueSample ? received : KnobData[index].edata.actTimeMs;
-    }
     memcpy(&KnobData[index].edata, &kData->edata, sizeof(epicsData));
 
     /*****************************************************************************************/
@@ -924,11 +928,16 @@ void MutexKnobData::SetMutexKnobDataConnected(int index, int connected)
 
     if( KnobData[index].index == -1) return;
 
-    KnobData[index].edata.connected = connected;
-    if (!connected) {
-        KnobData[index].edata.timestampValid = false;
-        KnobData[index].edata.actTimeMs = 0;
+    epicsData &data = KnobData[index].edata;
+    if (qstrcmp(KnobData[index].pluginName, "epics3") == 0) {
+        if (bool(data.connected) != bool(connected))
+            data.actTimeMs = QDateTime::currentMSecsSinceEpoch();
+    } else if (!connected) {
+        data.actTimeMs = 0;
     }
+    data.connected = connected;
+    if (!connected)
+        data.timestampValid = false;
 
 #ifdef epics4
     connectInfoShort *tmp = (connectInfoShort *) KnobData[index].edata.info;

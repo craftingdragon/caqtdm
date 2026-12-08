@@ -69,9 +69,10 @@ the viewer's time-zone ID and the UTC offset at the time of the sample.
 Without a supported source timestamp, the panel shows **Timestamp unavailable**.
 **Previous UTC** shows the previous distinct timestamp. Repeated reads of the
 same timestamp and unavailable timestamps leave the history in place.
-**Received UTC** shows when the viewer accepted the value. **Displayed UTC**
-shows when the viewer delivered it to caScript. Both work with inputs that
-provide only a value, for example an `internal://` counter.
+**Received UTC** shows when the viewer accepted the update. For EPICS Channel
+Access, a property or access-rights change can refresh this time. **Displayed
+UTC** shows when the viewer delivered the snapshot to caScript. Both work with
+inputs that provide only a value, for example an `internal://` counter.
 
 ## Mandelbrot
 

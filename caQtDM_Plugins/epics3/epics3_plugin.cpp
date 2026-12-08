@@ -215,7 +215,7 @@ int Epics3Plugin::pvReconnect(knobData *kData) {
 int Epics3Plugin::pvDisconnect(knobData *kData) {
     qCDebug(epics3Log) << "Epics3Plugin:pvDisconnect";
     EpicsDisconnect(kData);
-    mutexKnobdataPtr->clearChannelTimestamp(kData->index);
+    mutexKnobdataPtr->SetMutexKnobDataConnected(kData->index, false);
     return true;
 }
 

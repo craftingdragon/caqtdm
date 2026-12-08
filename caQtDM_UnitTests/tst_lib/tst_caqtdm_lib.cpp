@@ -36,6 +36,7 @@
 #include <gensoftpv.h>
 #include <QSignalSpy>
 #include <QCloseEvent>
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QMutexLocker>
@@ -1435,13 +1436,17 @@ void TestCaQtDM_Lib::scriptReceivesMetadata()
 void TestCaQtDM_Lib::nativeTimestampFollowsMonitorSample_data()
 {
     QTest::addColumn<bool>("direct");
-    QTest::newRow("direct") << true;
-    QTest::newRow("timed") << false;
+    QTest::addColumn<bool>("epicsCa");
+    QTest::newRow("direct") << true << false;
+    QTest::newRow("timed") << false << false;
+    QTest::newRow("epics-ca-direct") << true << true;
+    QTest::newRow("epics-ca-timed") << false << true;
 }
 
 void TestCaQtDM_Lib::nativeTimestampFollowsMonitorSample()
 {
     QFETCH(bool, direct);
+    QFETCH(bool, epicsCa);
     m_mutexKnobData->UpdateMechanism(direct ? MutexKnobData::UpdateDirect : MutexKnobData::UpdateTimed);
     caScript script(m_parentAS);
     script.setInputChannels({{"test", "sample"}});
@@ -1449,10 +1454,13 @@ void TestCaQtDM_Lib::nativeTimestampFollowsMonitorSample()
     const int index = script.property("MonitorList").toList().at(1).toInt();
     QVERIFY(index >= 0);
     knobData monitor = m_mutexKnobData->GetMutexKnobData(index);
+    qstrncpy(monitor.pluginName, epicsCa ? "epics3" : "test", sizeof(monitor.pluginName));
+    m_mutexKnobData->SetMutexKnobData(index, monitor);
     monitor.edata.connected = true;
     monitor.edata.fieldtype = caDOUBLE;
     m_mutexKnobData->SetMutexKnobDataReceived(&monitor, false);
-    QCOMPARE(m_mutexKnobData->GetMutexKnobData(index).edata.actTimeMs, 0LL);
+    const auto initialReceipt = m_mutexKnobData->GetMutexKnobData(index).edata.actTimeMs;
+    QCOMPARE(initialReceipt > 0, epicsCa);
 
     QSignalSpy updated(&script, &caScript::inputValueUpdated);
     monitor.edata.rvalue = 41;
@@ -1471,13 +1479,18 @@ void TestCaQtDM_Lib::nativeTimestampFollowsMonitorSample()
     QVERIFY(sample.actTimeMs > 0);
     QTRY_COMPARE(updated.count(), direct ? 2 : 1);
 
-    // The metadata sender must not refresh or replace the receive time.
+    // Only Channel Access records a new receipt time for a metadata-only update.
     monitor = m_mutexKnobData->GetMutexKnobData(index);
     monitor.edata.accessW = true;
     monitor.edata.monitorCount++;
     monitor.edata.actTimeMs = 0;
+    QTRY_VERIFY(QDateTime::currentMSecsSinceEpoch() > sample.actTimeMs);
     m_mutexKnobData->SetMutexKnobDataReceived(&monitor, false);
-    QCOMPARE(m_mutexKnobData->GetMutexKnobData(index).edata.actTimeMs, sample.actTimeMs);
+    const auto latestReceipt = m_mutexKnobData->GetMutexKnobData(index).edata.actTimeMs;
+    if (epicsCa)
+        QVERIFY(latestReceipt > sample.actTimeMs);
+    else
+        QCOMPARE(latestReceipt, sample.actTimeMs);
     QTRY_COMPARE(updated.count(), direct ? 3 : 2);
 
     QSignalSpy finished(&script, &caScript::scriptFinished);
@@ -1486,17 +1499,28 @@ void TestCaQtDM_Lib::nativeTimestampFollowsMonitorSample()
         "if (sample.value !== 42 || sample.timestamp !== 1700000000123 || !sample.accessW"
         " || sample.receivedTimestamp !== %1 || typeof sample.displayTimestamp !== 'number'"
         " || sample.displayTimestamp < sample.receivedTimestamp)"
-        " throw Error('Wrong monitor sample');").arg(sample.actTimeMs));
+        " throw Error('Wrong monitor sample');").arg(latestReceipt));
     script.executeScript();
     QTRY_COMPARE(finished.count(), 1);
     QVERIFY(finished.last().first().toBool());
 
+    QTRY_VERIFY(QDateTime::currentMSecsSinceEpoch() > latestReceipt);
     m_mutexKnobData->SetMutexKnobDataConnected(index, false);
-    QVERIFY(!m_mutexKnobData->GetMutexKnobData(index).edata.timestampValid);
-    QCOMPARE(m_mutexKnobData->GetMutexKnobData(index).edata.actTimeMs, 0LL);
+    const epicsData disconnected = m_mutexKnobData->GetMutexKnobData(index).edata;
+    QVERIFY(!disconnected.timestampValid);
+    if (epicsCa)
+        QVERIFY(disconnected.actTimeMs > latestReceipt);
+    else
+        QCOMPARE(disconnected.actTimeMs, 0LL);
+
+    QTRY_VERIFY(QDateTime::currentMSecsSinceEpoch() > disconnected.actTimeMs);
     m_mutexKnobData->SetMutexKnobDataConnected(index, true);
-    QVERIFY(!m_mutexKnobData->GetMutexKnobData(index).edata.timestampValid);
-    QCOMPARE(m_mutexKnobData->GetMutexKnobData(index).edata.actTimeMs, 0LL);
+    const epicsData reconnected = m_mutexKnobData->GetMutexKnobData(index).edata;
+    QVERIFY(!reconnected.timestampValid);
+    if (epicsCa)
+        QVERIFY(reconnected.actTimeMs > disconnected.actTimeMs);
+    else
+        QCOMPARE(reconnected.actTimeMs, 0LL);
     script.setScript("if (inputs.sample.receivedTimestamp !== null || inputs.sample.displayTimestamp !== null)"
                      " throw Error('Stale delivery timestamps');");
     script.executeScript();
