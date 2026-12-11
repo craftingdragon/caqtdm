@@ -155,6 +155,24 @@
                             <File Id="OPEN62541_BACKEND.DLL" Name="open62541_backend.dll" Source="$(env.QTHOME)\plugins\opcua\open62541_backend.dll" />
                         </Component>
                     </Directory>
+                    <Directory Id="GEOMETRYLOADERS" Name="geometryloaders">
+                        <Component Id="geometryloaders" Guid="D62EF1E2-6E8B-4D9A-82F4-8CD631048AA3">
+                            <File Id="DEFAULTGEOMETRYLOADER.DLL" Name="defaultgeometryloader.dll" Source="$(env.QTHOME)\plugins\geometryloaders\defaultgeometryloader.dll" />
+                            <File Id="GLTFGEOMETRYLOADER.DLL" Name="gltfgeometryloader.dll" Source="$(env.QTHOME)\plugins\geometryloaders\gltfgeometryloader.dll" />
+                        </Component>
+                    </Directory>
+                    <Directory Id="RENDERERS" Name="renderers">
+                        <Component Id="renderers" Guid="A313A8E6-0578-4D8D-9C39-CC6FFAA7779A">
+                            <File Id="OPENGLRENDERER.DLL" Name="openglrenderer.dll" Source="$(env.QTHOME)\plugins\renderers\openglrenderer.dll" />
+                        </Component>
+                    </Directory>
+                    <Directory Id="SCENEPARSERS" Name="sceneparsers">
+                        <Component Id="sceneparsers" Guid="A1F2515F-DBB7-435D-9736-C5538490AA1F">
+                            <File Id="ASSIMPSCENEIMPORT.DLL" Name="assimpsceneimport.dll" Source="$(env.QTHOME)\plugins\sceneparsers\assimpsceneimport.dll" />
+                            <File Id="GLTFSCENEEXPORT.DLL" Name="gltfsceneexport.dll" Source="$(env.QTHOME)\plugins\sceneparsers\gltfsceneexport.dll" />
+                            <File Id="GLTFSCENEIMPORT.DLL" Name="gltfsceneimport.dll" Source="$(env.QTHOME)\plugins\sceneparsers\gltfsceneimport.dll" />
+                        </Component>
+                    </Directory>
                 </Directory>
                 <Directory Id="StyleSheet" Name="StyleSheet">
                     <Component Id="Stylesheet" Guid="6D848A8A-210B-4246-B86E-819E0C51AEFE">
@@ -206,6 +224,9 @@
             <ComponentRef Id="controlsystems" />
             <ComponentRef Id="ZMQ" />
             <ComponentRef Id="open62541_backend" />
+            <ComponentRef Id="geometryloaders" />
+            <ComponentRef Id="renderers" />
+            <ComponentRef Id="sceneparsers" />
             <ComponentRef Id="ssl" />
         </Feature>
     </Package>

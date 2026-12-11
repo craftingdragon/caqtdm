@@ -6,6 +6,13 @@
 	<File Id="QT6QUICKPARTICLES.DLL" Name="Qt6QuickParticles.dll" Source="$(env.QTHOME)\bin\Qt6QuickParticles.dll" />
 	<File Id="QT6QUICKTEST.DLL" Name="Qt6QuickTest.dll" Source="$(env.QTHOME)\bin\Qt6QuickTest.dll" />
 	<File Id="QT6QUICKWIDGETS.DLL" Name="Qt6QuickWidgets.dll" Source="$(env.QTHOME)\bin\Qt6QuickWidgets.dll" />
+	<File Id="QT63DANIMATION.DLL" Name="Qt63DAnimation.dll" Source="$(env.QTHOME)\bin\Qt63DAnimation.dll" />
+	<File Id="QT63DCORE.DLL" Name="Qt63DCore.dll" Source="$(env.QTHOME)\bin\Qt63DCore.dll" />
+	<File Id="QT63DEXTRAS.DLL" Name="Qt63DExtras.dll" Source="$(env.QTHOME)\bin\Qt63DExtras.dll" />
+	<File Id="QT63DINPUT.DLL" Name="Qt63DInput.dll" Source="$(env.QTHOME)\bin\Qt63DInput.dll" />
+	<File Id="QT63DLOGIC.DLL" Name="Qt63DLogic.dll" Source="$(env.QTHOME)\bin\Qt63DLogic.dll" />
+	<File Id="QT63DRENDER.DLL" Name="Qt63DRender.dll" Source="$(env.QTHOME)\bin\Qt63DRender.dll" />
+	<File Id="QT6SHADERTOOLS.DLL" Name="Qt6ShaderTools.dll" Source="$(env.QTHOME)\bin\Qt6ShaderTools.dll" />
 	<File Id="QT6SENSORS.DLL" Name="Qt6Sensors.dll" Source="$(env.QTHOME)\bin\Qt6Sensors.dll" />
 	<File Id="QT6UITOOLS.DLL" Name="Qt6UiTools.dll" Source="$(env.QTHOME)\bin\Qt6UiTools.dll" />
 	<File Id="QT6OPENGLWIDGETS.DLL" Name="Qt6OpenGLWidgets.dll" Source="$(env.QTHOME)\bin\Qt6OpenGLWidgets.dll" />
