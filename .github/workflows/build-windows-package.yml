@@ -483,6 +483,22 @@ jobs:
           echo LIBSSL=libssl-3-x64.dll>> %GITHUB_ENV%
           echo LIBCRYPTO=libcrypto-3-x64.dll>> %GITHUB_ENV%
 
+      - name: Stage the Direct3D compiler for WiX
+        shell: pwsh
+        run: |
+          $destination = Join-Path $env:QTHOME 'bin/D3Dcompiler_47.dll'
+          if (Test-Path -LiteralPath $destination -PathType Leaf) {
+            return
+          }
+
+          $redistributable = Join-Path $env:WindowsSdkDir 'Redist/D3D/x64/d3dcompiler_47.dll'
+          if (-not (Test-Path -LiteralPath $redistributable -PathType Leaf)) {
+            throw "Windows SDK x64 Direct3D compiler redistributable is missing at $redistributable"
+          }
+
+          Copy-Item -LiteralPath $redistributable -Destination $destination -ErrorAction Stop
+          Write-Host "Staged $redistributable for WiX"
+
       - name: Create caQtDM Windows package
         working-directory: ${{ env.CAQTDM_DIR }}\caQtDM_Viewer\package\windows
         run: |
