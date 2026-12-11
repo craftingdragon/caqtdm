@@ -54,6 +54,8 @@ private slots:
     void expandsMacrosInCa3DSceneConfig();
     void getLongValueFromStringWorks();
     void getDoubleValueFromStringWorks();
+    void waveformWriteReleasesDataMutex_data();
+    void waveformWriteReleasesDataMutex();
     void computeNumericMaxMinPrecUsesChannelDispLimits();
     void computeNumericMaxMinPrecFallsBackWithoutLimits();
     void computeNumericMaxMinPrecIgnoresChannelInUserMode();

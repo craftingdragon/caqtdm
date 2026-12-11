@@ -2136,6 +2136,70 @@ is the equivalent of the Byte Monitor in MEDM.
 
 --------------
 
+.. _genSoftPV:
+
+``genSoftPV``, soft process variable for the internal plugin
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   **Description:**
+      genSoftPV defines one channel of the :ref:`internal plugin <internal>`. The widget itself only shows ``internal://NAME``, the channel is used by other widgets through their channel property as ``internal://NAME``. In the designer the context menu entry *Edit soft PV...* opens a dialog with all settings of the widget.
+      When a panel is loaded, genSoftPV widgets are handled before all other widgets (like the soft variables of caCalc), so the channel exists before the first monitor is created. Macros can be used in the variable name. A genSoftPV without a variable name is reported and ignored. The same definition may appear several times (includes, a panel opened twice); a different definition for an already existing channel is reported in the message window and ignored, the first one stays.
+   **variable**
+      name of the channel, without the ``internal://`` prefix. Other widgets reference it as ``internal://NAME``.
+   **dataType**
+      the EPICS data type of the channel. Values are stored in this native type, with its truncation and wrap around (like a real record). For the integer types the precision is 0 unless set explicitly.
+       ====== =====================================================
+       Double 64 bit floating point (default)
+       Float  32 bit floating point
+       Int    16 bit integer
+       Long   32 bit integer
+       Enum   enumeration, see enumStrings (OFF/ON when none are given)
+       String string, see regex for generated strings
+       Char   8 bit unsigned integer
+       ====== =====================================================
+
+   **mode**
+       ======== ==================================================================
+       Constant the value only changes when a widget writes to the channel (default)
+       Counter  the value advances by step every period milliseconds
+       ======== ==================================================================
+
+      A counter runs between drvl and drvh, without drive limits in the range of the data type. An enum counter cycles through its states, a string counter with a regex pattern through all strings the pattern can produce, an array counts element by element. A counter stops while the severity is INVALID or NOTCONNECTED.
+   **value**
+      initial value (VAL): a number, a text for string channels or a ``;`` separated list for arrays and matrices (numbers, or texts for string arrays). Empty means 0 or an empty text.
+   **step**
+      increment of a counter per period, default 1.0 (negative values count down)
+   **period**
+      counter period in milliseconds, default 1000, minimum 10. The plugin timer runs with a 100 ms raster, shorter periods are caught up in several steps.
+   **drvl**, **drvh**
+      drive limits (DRVL/DRVH): hard limits for written values and the range of a counter. Empty means not defined; both 0 means not configured, following the EPICS convention.
+   **hopr**, **lopr**
+      operating range (HOPR/LOPR): display and input limits used by the widgets, clamped into the drive limits
+   **low**, **lolo**, **high**, **hihi**
+      alarm limits: LOW/HIGH raise a MINOR alarm, LOLO/HIHI a MAJOR alarm, with the alarm status set like in an EPICS record
+   **overflow**
+      default true: a counter wraps around at its range limits; false lets it stop at the limit
+   **persistent**
+      default false: the channel is deleted when its last monitor is gone. With persistent the channel (and a running counter) keeps living in the process.
+   **nelm**
+      maximum number of array elements (NELM), default 1 (scalar)
+   **nord**
+      number of used elements (NORD), -1 (auto) means the full array or the length of the value list. A written array sets NORD to its length, limited to NELM.
+   **matrixRows**, **matrixColumns**
+      both greater than 0 define a row-major matrix of the data type (numeric types only). The element count is fixed to rows times columns, nelm and nord are not used. The value list fills the matrix row by row, a shorter list is padded with 0; a square matrix without a value starts as the identity matrix. A scalar write sets element 0, a partial array write keeps the remaining elements.
+   **units**
+      engineering units (EGU)
+   **precision**
+      number of decimals (PREC), -1 uses the default
+   **enumStrings**
+      states of an enum channel, ``;`` separated, e.g. ``OFF;ON;ERROR``
+   **regex**
+      pattern for string channels. In Constant mode a written string is processed with this pattern and value as the replacement template (like the macro modification). In Counter mode the pattern is a generator: the channel cycles through all strings of the pattern, where literals, character classes like ``[a-z0-9]{2}`` and flat groups like ``(ON|OFF)`` are supported; the numeric value of the channel is the index of the current string. Example: ``STATE-[0-9]{2}``.
+   **channelConfigJSON**
+      read only, not saved: the JSON configuration built from the properties above (with EPICS field names as keys) that is handed to the plugin. Useful to inspect what a channel is really configured with.
+
+--------------
+
 .. _caWaterfallPlot:
 
 ``caWaterfallPlot``
@@ -2169,6 +2233,136 @@ has no equivalent in MEDM.
 
    :ref:`geometry` is used for any object
    **Description:**
+
+--------------
+
+.. _caAlarmTree:
+
+``caAlarmTree``, alarm handler tree for alh configurations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+shows the group/channel tree of an EPICS alarm handler configuration
+(``.alhConfig``) with the current and the latched (unacknowledged)
+severity of every node, like the ``alh`` tool. The widget parses the
+configuration itself, the display manager subscribes to all channels
+for it, and the latch and acknowledge state is kept locally (one client
+= one alh instance). See
+:ref:`alhconfig` for the file format, the masks and the runtime
+functions.
+
+   | :ref:`geometry` is used for any object
+   | **Description:**
+
+   **configFile:**
+      QString: alh configuration file (absolute, relative to the panel
+      or found through ``CAQTDM_DISPLAY_PATH``); macros ``$(NAME)`` are
+      substituted
+   **includeDir:**
+      QString: directory for ``INCLUDE`` lines (alh *configDir*),
+      default is the directory of the configuration file
+   **macros:**
+      QString: additional macros ``A=x,B=y`` substituted in the
+      configuration before parsing (the panel macros apply as well)
+   **logTarget:**
+      QString: objectName of a :ref:`caAlarmLog` in the same panel
+      receiving the alarm events
+   **alarmMode:**
+      bool: true (default) = full alarm handler (events, writes to
+      ``$ACKPV``/``$SEVRPV``/``$HEARTBEATPV``, beep signals); false =
+      passive display, acknowledges stay local
+   **beepSeverity:**
+      int: overrides ``$BEEPSEVERITY``/``$BEEPSEVR`` (0 NO_ALARM, 1
+      MINOR, 2 MAJOR, 3 INVALID), -1 = from the configuration
+   **configPV:**
+      QString: optional char waveform holding the shared runtime
+      configuration (enable/disable/mute) as JSON, see :ref:`alhconfig`
+   **configKey:**
+      QString: key of this tree inside the configPV document, default
+      is the file name of the configuration
+   **commandMode:**
+      Shell (``$COMMAND`` runs in the background like caShellCommand),
+      Script (runs with an output window like caScriptButton) or Ask
+      (both entries in the context menu)
+   **showMaskColumn, showValueColumn, showPvColumn:**
+      bool: show the mask column (default), the value column (default,
+      group window only) and the pv column (group window only)
+
+   **displayFilter:**
+      NoFilter, ActiveAlarms (channels and groups in alarm or
+      unacknowledged) or UnackAlarms, like the alh display filter
+   **silenceForever:**
+      bool: start silenced (alh Setup menu / command line option)
+   **showMenuBar, showTreeWindow, showStatusArea:**
+      bool: show the menu bar, the tree window (left half) and the
+      message area of the alh main window
+
+   The widget reproduces the alh main window:
+
+   - Menu bar: *Action* (Acknowledge Alarm, Display Guidance, Start Related Process, Force
+     Process Variable..., Force Mask..., Beep Severity..., NoAck for One
+     Hour..., Acknowledge All, disable/enable, mute, reset), *View*
+     (Expand One Level, Expand Branch, Expand All, Collapse Branch,
+     Current Alarm History Window, Configuration File Window,
+     Group/Channel Properties Window), *Setup* (Display Filter, ALH Beep
+     Severity, Silence Forever, Mute All); the alh *File* and *Help*
+     menus are not reproduced.
+   - Two windows like alh: the **tree window** on the left shows the
+     groups with tree lines, the **group window** on the right shows the
+     channels and subgroups of the group selected in the tree window.
+     Clicking a group name in the tree window fills the group window. In
+     the group window the arrow after a group name (or a double click on
+     the name) descends into that group; in the tree window the arrow
+     expands/collapses the subgroups (double click: the whole branch).
+   - Lines as in alh: ack button with the unacknowledged severity letter
+     (blank, ``Y`` minor, ``R`` major, ``V`` invalid, ``E`` not
+     connected; click = acknowledge), current severity letter, name
+     button (channels light blue, steel blue with a dark palette),
+     arrow, **G** and **P** buttons where
+     guidance or a command exists, the mask ``<CDATL>`` (``H`` while a
+     noAck timer runs, ``M`` when muted, blue while D, A or T silence
+     the line) and the alh line message (groups: counts
+     ``(ERROR,INVALID,MAJOR,MINOR,NOALARM)``, channels:
+     ``<STATUS,SEVERITY>,<UNACK>``); the group window adds the value.
+   - Message area: execution status (Local Active/Passive =
+     ``alarmMode``, plus the display filter), the alh legend lines, the
+     file name, the check boxes *SilenceOneHour* and *SilenceCurrent*
+     (ends with the next new alarm), *Silence Forever* and the ALH beep
+     severity.
+   - Shortcuts of alh: Ctrl+A acknowledge, Ctrl+G guidance, Ctrl+P
+     process, Ctrl+V force process variable, Ctrl+M force mask, Ctrl+B
+     beep severity, Ctrl+N noAck timer; Space acknowledges the selected
+     line, a double click on a channel line as well.
+
+   Force Mask, Beep Severity, disable/enable and mute are published
+   through the configuration channel when ``configPV`` is set, the
+   noAck timer and the silence buttons stay local like in alh. Not
+   taken over from alh: File open/save, Modify Mask Settings (default
+   masks are never written), the global ACKS/ACKT mode and CMLOG.
+   Signals: ``alarmEvent(QVariantMap)``, ``beepRequested(int)``,
+   ``beepStopped()``.
+
+--------------
+
+.. _caAlarmLog:
+
+``caAlarmLog``, event list of caAlarmTree
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+is a scrolling table with the last events of one or more
+:ref:`caAlarmTree` widgets (severity transitions, acknowledges,
+connection changes, mask changes). It has no process variables of its
+own; a tree sends its events to the log named in its ``logTarget``
+property.
+
+   | :ref:`geometry` is used for any object
+   | **Description:**
+
+   **maxEntries:**
+      int: ring buffer size, default 1000
+   **autoScroll:**
+      bool: follow the newest entry (default true)
+   **showDisplayColumn:**
+      bool: show the configuration file of the originating tree
 
 --------------
 
@@ -2241,7 +2435,10 @@ is the equivalent of image in MEDM.
    channel specified. A multiple-frame Image updates with some
    speed even with no process variables specified for the Dynamic Attribute.
    Use the Image Calc expression and the process variables in the
-   Dynamic Attribute to specify when to display each color. 
+   Dynamic Attribute to specify when to display each color. Images are scaled
+   with nearest-neighbor sampling by default, which keeps low-resolution
+   graphics sharp. Enable the ``smoothScaling`` property in Designer for
+   filtered scaling of photographic or high-resolution images.
    
    .. caution: SGA is 20 years old and may be archaic.  ImageMagick?
 
@@ -3420,6 +3617,293 @@ the directory specified by the environment variable
 CAQTDM_DISPLAY_PATH. The directories are specified with the separator
 ``:`` for linux and ``;`` for microsoft windows.
 
+Besides ``.ui`` files the viewer can also display in-house developed
+``.prc`` files, described in the next chapter (:ref:`prc_files`).
+
+.. _prc_files:
+
+PRC Description Files (pep resource files)
+------------------------------------------------
+
+Overview
+~~~~~~~~
+
+``.prc`` files are simple ASCII descriptions for tabular panels,
+originally used by the PSI TCL/TK tool *pep* written by Werner
+Portmann. One line of text describes one channel with its widget type
+and options; caQtDM converts the file on the fly into a ``.ui``
+description and displays it. This is the fastest way to get a working
+panel for a list of process variables: no editor is needed, any text
+editor will do.
+
+A ``.prc`` file can be used in three ways:
+
+- opened directly in caQtDM (like a ``.ui`` file),
+- referenced by a ``caInclude`` widget (property ``filename``),
+- converted to a ``.ui`` file with the command line tool ``prc2ui``
+  (``prc2ui [--large] [--verify] file.prc [out.ui]``).
+
+File structure
+~~~~~~~~~~~~~~
+
+Every non-comment line has the form::
+
+   channel  type  [options ...]
+
+Text containing blanks can be quoted with ``"..."``, ``'...'`` or
+``{...}``. Macros of the form ``$(NAME)`` are substituted the same way
+as for ``.ui`` files (e.g. via the macro definition of a ``caInclude``
+or the ``-macro`` start option). A conventional header line ``channel
+name  type  args`` is ignored. Lines starting with ``#`` are comments;
+lines starting with ``#!`` are directives (see below).
+
+Example::
+
+   #!title "vacuum overview"
+   #!grid 2
+   #channel name             type      args
+   comment comment -span 2 -fg blue sector 1
+   $(P):PRESSURE             formRead  9.2e -text "pressure"
+   $(P):STATUS               led       -ledstate "0 green 1 red"
+   $(P):I-SET                setRdbk   9.3 9.3
+   $(P):VALVE                binary    -text "valve open"
+
+Directives
+~~~~~~~~~~
+
+===================  ========================================================
+Directive            Meaning
+===================  ========================================================
+``#!grid N``         number of channels placed on the same line
+``#!title "text"``   window title of the panel
+``#!qtbg color``     background color of the panel (Qt color name or #rrggbb)
+``#!tab "label"``    starts a new tab page (caQtDM extension); as soon as
+                     one ``#!tab`` appears, the panel content is placed in
+                     a tab widget - useful for very long panels
+``#!setup file``     accepted and ignored (pep save/restore tooling)
+``#!printvar``       accepted and ignored
+===================  ========================================================
+
+The pep directives ``#!newline``, ``#!bg`` and ``#!ifmacro`` are not
+supported.
+
+Widget types
+~~~~~~~~~~~~
+
+The type keyword is case insensitive. The following types are
+available (the second column shows the caQtDM objects used):
+
+==================  =========================================  ==============================================
+Type                Rendered as                                Remark
+==================  =========================================  ==============================================
+``formRead``        caLabel + caLineEdit                       formatted readback of the channel
+``setRdbk``         caSpinbox, compare sign, caLineEdit,       composite for PSI power supplies; derives
+                    caChoice, caLineEdit                       ``:I-COMP``, ``:I-READ``, ``:ONOFF`` and
+                                                               ``:PS-MODE`` from the ``<device>:I-SET``
+                                                               channel; two formats = set + readback,
+                                                               one format = readback only
+``mactrl``          alias for ``setRdbk``
+``wheelSwitch``     caLabel + caSpinbox                        set value with digits from the format
+``led``             caLabel + caLed (+ alarm ring)             binary status; see ``-ledstate``
+``binary``          caLabel + caLineEdit + caToggleButton      readback and toggle
+``text``            caLabel + caLineEdit + caTextEntry         string readback and entry
+``entry``           caLabel + caTextEntry                      plain entry field
+``menuButton``      caLabel + caMenu                           enum menu
+``choiceButton``    caLabel + caChoice                         enum button row
+``slider``          caLabel + caSlider                         numeric token = step; see ``-trough``
+``bar``             caLabel + caThermo + caLineEdit            horizontal bar with numeric readback
+``compare``         two overlaid caLabels (=, unequal)         alarm colored comparison sign
+``messagebutton``   caLabel + caMessageButton                  writes the remaining line content to the
+                                                               channel on press; label from ``-label``
+``comment``         caLabel                                    free text line, no channel
+``separator``       Line                                       horizontal line
+==================  =========================================  ==============================================
+
+Formats are given as printf-like tokens, e.g. ``9.3`` (decimal),
+``9.2e`` (exponential), ``%8.3f``, ``4.1f`` or ``s`` (string); the
+leading ``%`` and the conversion character are optional (default
+``f``).
+
+Options
+~~~~~~~
+
+=====================  ======================================================
+Option                 Meaning
+=====================  ======================================================
+``-text "label"``      row label (default: the channel name)
+``-notext``            no row label
+``-desc``              row label shows the content of ``<channel>.DESC``
+``-span N``            item spans N grid columns
+``-OPR min max``       user limits for wheelSwitch / slider / bar
+``-visi cond``         widget is only visible when the condition is true,
+                       e.g. ``-visi PV==1`` (operators ==, !=, <, >, <=, >=)
+``-ledstate "list"``   value/color pairs for a led, e.g. ``"0 green 1 red"``;
+                       more than two states are rendered as stacked leds
+``-command "cmd"``     adds a related display button executing the shell
+                       command, labelled with ``-comlab``
+``-comlab "label"``    label for the ``-command`` button
+``-label "text"``      button text of a messagebutton
+``-width N``           entry width in characters
+``-minwidth N``        minimum width of the readback field in pixels
+``-comsize N``         font point size (comments and fields)
+``-fg color``          foreground color
+``-comfg color``       foreground color (comments)
+``-bg color``          background color
+``-comjust j``         comment justification (left, center, right)
+``-height N``          separator thickness
+``-linewidth N``       separator thickness (pep semantics)
+``-sepsize N``         separator thickness override
+``-sepbg color``       separator color
+``-trough [format]``   slider: show an additional numeric readback
+``-printvar format``   numeric format for the bar readback
+``-compact``           binary without readback field
+``-cegu "unit"``       overrides the engineering unit
+``-calc "expr"``       computed readback; the channel value is available
+                       as ``value`` (or ``A``) in the expression
+``-put``               accepted (asynchronous put is always used)
+``-hys``               accepted and ignored (the hysteresis widget of the
+                       old pep tool is not rendered anymore)
+``-confirm``           accepted and ignored (no confirmation dialogs)
+=====================  ======================================================
+
+Runtime switches
+~~~~~~~~~~~~~~~~
+
+With ``CAQTDM_PRC_LARGE_LAYOUT=1`` the panels are rendered with the
+historic (larger) sizes of the previous prc converter; the default is
+a compact, pep-like density. The additional variable
+``CAQTDM_PRC_CONVERTER`` (unset/0 = historic converter, 1 = new
+converter) is a development and testing switch only.
+
+Limitations
+~~~~~~~~~~~
+
+- ``-confirm`` has no equivalent, values are written without a
+  confirmation dialog.
+- ``#!setup`` (save/restore of the pep tool) is not implemented.
+- The historic converter is limited to 50 lines and 20 grid columns
+  and truncates longer panels silently; the new converter has no such
+  limits - for very long panels the ``#!tab`` directive can be used to
+  split the content into tabs.
+
+.. _alhconfig:
+
+ALH Alarm Handler Configurations (.alhConfig)
+------------------------------------------------
+
+Overview
+~~~~~~~~
+
+caQtDM can replace the EPICS alarm handler ``alh``: a configuration
+file ``.alhConfig`` is opened directly (like a ``.ui`` file), caQtDM
+generates a panel with a :ref:`caAlarmTree` above a :ref:`caAlarmLog`.
+Both widgets can also be placed in any ``.ui`` panel with the Qt
+designer; the tree then reads the file given in its ``configFile``
+property. The file format of alh is read unchanged: ``GROUP``,
+``CHANNEL``, ``INCLUDE``, the optional ``$`` lines and the five
+character masks. Like alh, the reader never stops on an error: invalid
+lines are reported in the message window and skipped. Macros of the
+form ``$(NAME)`` are substituted before parsing (an extension, alh has
+no macros).
+
+Behaviour
+~~~~~~~~~
+
+- Every channel shows its current severity and the highest severity
+  seen since the last acknowledge (latched). Groups show the maximum
+  of their children; disabled (``D``) and cancelled (``C``) channels
+  do not count.
+- A channel that is not connected is shown grey (``NC``) and is
+  treated like an alarm (alh ``ERROR`` state), it has to be
+  acknowledged after the connection returns.
+- Masks: ``C`` cancel (not subscribed), ``D`` disable (subscribed, not
+  reported), ``A`` no acknowledge required, ``T`` transient alarms need
+  no acknowledge, ``L`` not logged.
+- ``$ALARMCOUNTFILTER count seconds`` delays transitions between normal
+  and alarm by ``seconds``; a channel toggling ``2*count`` times within
+  that window is processed at once (behaviour of alh). ``count 0`` only
+  delays (no toggle counter), ``count -1`` delays entering an alarm only
+  and reports the end of an alarm at once, ``seconds 0`` disables the
+  filter. Changes inside an alarm (e.g. MINOR to MAJOR) are never
+  delayed. A missing ``count`` or ``seconds`` on the line is taken as 1,
+  like in alh (``$ALARMCOUNTFILTER`` alone means 1 second delay, toggle
+  counter 1).
+- ``$GUIDANCE`` text and locations, ``$ALIAS`` and ``$COMMAND`` are
+  available in the context menu; ``$COMMAND`` runs through the
+  mechanism of caShellCommand or caScriptButton (``commandMode``).
+- ``$FORCEPV`` and ``$FORCEPV_CALC`` replace the masks of the node and
+  everything below by the force mask while the force condition holds and
+  restore the configured masks on reset (like alh; disabling clears the
+  acknowledge state, enabling an alarming channel latches it again).
+  ``$ACKPV`` is written on acknowledge, ``$SEVRPV`` receives the current
+  severity of the node and ``$HEARTBEATPV`` is written periodically
+  (default every second with value 1).
+- ``$SEVRCOMMAND`` and ``$STATCOMMAND`` are read but never executed.
+- Beep: the tree decides when an audible alarm is due
+  (``$BEEPSEVERITY``, ``$BEEPSEVR``, property ``beepSeverity``) and
+  emits ``beepRequested``/``beepStopped``; the sound itself is left to
+  a separate widget.
+
+Shared runtime configuration (configPV)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The configuration file is never written. Runtime changes (disable,
+enable, mute) are published through an optional char waveform given
+in ``configPV`` and are therefore seen by all clients showing the same
+configuration. The waveform holds a JSON document whose top level is
+keyed by the configuration (``configKey``, default the file name), so
+several trees can share one pv and a tree ignores foreign content::
+
+   { "test.alhConfig": {
+       "updated": "2026-10-01T12:00:00Z", "by": "user@host",
+       "mute": false,
+       "nodes": {
+         "MAIN/GROUP/jba:Example3": { "mask": "-D---", "mute": true },
+         "MAIN/SECONDGROUP":        { "disable": true } } } }
+
+An empty pv or a missing key means "as configured in the file". A
+node entry may set the whole ``mask`` or single flags (``disable``,
+``noAck``, ``noAckTransient``, ``noLog``) and ``mute``; group entries
+apply to the whole subtree. The document is declarative: whatever is
+received replaces the current overrides. A local change is written
+back with the other keys untouched. The waveform must be large enough
+for the document (a warning is shown otherwise); 16000 elements are a
+reasonable size. An active ``$FORCEPV`` replaces this layer as long as
+its condition holds.
+
+Logging
+~~~~~~~
+
+Every event (start, transition, status, connect, disconnect, ack,
+mask, force, config) is written as one JSON line on the logging
+category ``caqtdm.alarm.events`` at info level and is therefore
+visible with the default logging rules in all configured handlers
+(``CAQTDM_LOGGING_HANDLERS``). Fields: ``ts`` (UTC), ``action``,
+``pv``, ``node``, ``group``, ``sevr_old``, ``sevr_new``, ``unack``,
+``stat``, ``value``, ``mask``, ``user``, ``host``, ``display``,
+``pid``. Channels with mask ``L`` and trees with ``alarmMode=false``
+produce no events; like alh, the initial connection of a channel is
+not logged, disabled channels are. ``QT_LOGGING_RULES="caqtdm.alarm.events.info=false"``
+switches the lines off.
+
+Debug tool alh2ui
+~~~~~~~~~~~~~~~~~
+
+The command line tool ``alh2ui`` (built with ``CAQTDM_ALH2UI=1``, not
+installed) reads a configuration with the same library and prints the
+generated ``.ui`` (``--ui``), the tree in the format of alh
+(``--tree``), all warnings and unsupported attributes (``--warn``) or
+the model as JSON (``--json``).
+
+Limitations
+~~~~~~~~~~~
+
+- ``.alhConfig`` files are opened as top level panels or through a
+  related display, not through ``caInclude``.
+- A cancel mask (``C``) set at runtime behaves like disable, the
+  channel stays subscribed.
+- ``$SEVRCOMMAND``/``$STATCOMMAND`` are not executed.
+
 Connection Problems and Access Rights
 ------------------------------------------------------
 
@@ -3463,7 +3947,7 @@ The plugin fetches data for a certain interval, trying to fetch all of it at onc
 It always refetches in a certain interval, and if any previously fetched data is still in the current timeframe, it is kept, as to reduce duplication.
 
 Building:
-	This plugin is always built. It has no additional dependencies. SSL is activated if Qt supports it and the ``CAQTDM_SSL_IGNORE`` environment variable is not defined.
+	This plugin is always built. It has no additional dependencies. HTTPS is used if Qt supports SSL. By default the server certificate is not verified; set the environment variable ``CAQTDM_SSL_VERIFY=1`` at runtime to enable certificate verification (this applies to all HTTPS requests of caQtDM: archive plugins, bsread dispatcher and panel download).
 Channel Handling:
 	The plugin is meant to serve data that is a mapping between time and values. Thus, the returned data can be retrieved using virtual channels.
 	So instead of simply using ``archiveHTTP://CHANNEL`` you can do e.g. ``archiveHTTP://CHANNEL.X`` to get a one-dimensional array of the x-values. 
@@ -3533,6 +4017,59 @@ GPS Plugin
 Usage: ``gps://CHANNEL``
 
 TBD
+
+.. _internal:
+
+Internal Plugin
+~~~~~~~~~~~~~~~~~~~~~
+
+Usage: ``internal://NAME[.FIELD]``
+
+The internal plugin provides process local, simulated channels in the native EPICS data types
+(double, float, int, long, enum, string, char). Nothing leaves the caQtDM process, no network and
+no IOC is involved. It is meant for testing and demonstrating panels without an IOC and for keeping
+panel internal state (setpoints, selections, counters) in typed channels. The plugin is always built
+for desktop platforms, it is not available on iOS/Android.
+
+Defining a channel:
+	A channel exists only when a panel contains a :ref:`genSoftPV <genSoftPV>` widget with the same
+	variable name. All other widgets just reference the channel as ``internal://NAME`` in their channel
+	property and share it, also across panels. Without a definition the channel stays disconnected and
+	writes are rejected.
+	The first definition wins: a second genSoftPV with an identical configuration is accepted (the same
+	panel opened twice, an include used several times), a different one is reported in the message window
+	and ignored. The channel is deleted when its last monitor is gone, unless it is defined as ``persistent``.
+
+Behaviour:
+	A channel is either constant (its value changes only when a widget writes to it) or a counter that
+	advances by a step in a configurable period. DRVL/DRVH act as hard write limits and as the counter
+	range, LOW/LOLO/HIGH/HIHI raise MINOR/MAJOR alarms like an EPICS record. Arrays, matrices and string
+	generator channels are available as well. All settings are described with the properties of the
+	:ref:`genSoftPV <genSoftPV>` widget.
+
+Fields:
+	Like with an EPICS record, some fields of a channel can be monitored and written separately as
+	``internal://NAME.FIELD``:
+
+	- VAL: the value (default when no field is given)
+	- SEVR, STAT: alarm severity and status as enums; writable by number or by name (e.g. ``MAJOR``, ``HIHI``), a written value stays until the next value change re-evaluates the alarm limits
+	- LOW, LOLO, HIGH, HIHI: alarm limits
+	- DRVL, DRVH: drive (write) limits
+	- HOPR, LOPR: operating range (display limits)
+	- PREC, EGU: precision and units
+	- NELM (read only), NORD: maximum and used number of array elements
+
+	An unknown field is reported in the message window and the channel is not handled. A limit, the
+	precision or the units changed through a field is handed to the widgets like an EPICS property
+	update, so widgets taking their limits from the channel follow the change.
+
+Diagnostics:
+	Invalid configurations, conflicting definitions and unknown fields are reported in the message window.
+	Debug output of the plugin uses the logging category ``caqtdm.plugins.internal``, e.g.
+	``QT_LOGGING_RULES="caqtdm.plugins.internal.debug=true"``.
+
+Example:
+	``caQtDM_Tests/internalplugintest.ui`` shows counters, alarms, field access, enum and string generator channels.
 
 .. _modbus:
 Modbus Plugin
@@ -4412,6 +4949,13 @@ caQtDM uses the following environment variables:
 |                                       | Set to "TRUE" to activate                                 |
 +---------------------------------------+-----------------------------------------------------------+
 | ``CAQTDM_MODBUS_DATABASE``            | Database to use for the modbus plugin                     |
++---------------------------------------+-----------------------------------------------------------+
+| ``CAQTDM_FONTMETRIC_CACHESIZE``       | Start size of the font metric cache of widgets with font  |
+|                                       | scaling (entries, default 4096). 0 disables the cache.    |
+|                                       | A full cache grows in steps of 1024.                      |
++---------------------------------------+-----------------------------------------------------------+
+| ``CAQTDM_FONTMETRIC_MAXCACHESIZE``    | Upper limit of the font metric cache (default 16384).     |
+|                                       | At the limit the oldest entries are dropped.              |
 +---------------------------------------+-----------------------------------------------------------+
 
 .. _signal-handling:

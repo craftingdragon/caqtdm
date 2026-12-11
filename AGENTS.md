@@ -26,7 +26,7 @@ and do NOT contain feature-branch states.
 | `caQtDM_Tests/` | Test/demo UI panels (.ui) for manual testing |
 | `caQtDM_Web/`, `caQtDM_docs/`, `ci/` | Browser variant (see caQtDM_Web section), Sphinx docs (see Documentation section), CI helper files |
 
-## MEDM / EDM (legacy predecessors and format reference)
+## MEDM / EDM / ALH (legacy predecessors and format reference)
 
 caQtDM can replaces the older EPICS display managers and still reads their
 panel formats:
@@ -35,6 +35,21 @@ panel formats:
   https://github.com/epics-extensions/medm.git
 - **EDM** (Extensible Display Manager, `.edl` panels) — upstream:
   https://github.com/gnartohl/edm.git
+- **ALH** (Alarm Handler, `.alhConfig` files, replaced by `caAlarmTree`) —
+  upstream: https://github.com/epics-extensions/alh.git (behaviour reference
+  `alLib.c`, `alConfig.c`, `alFilter.c`, `awView.c`, `line.c`, `axRunW.c`);
+  additionally the older PSI build ALH 1.2.28 with local patches
+  (A. Luedeke: blue mask label while D/A/T silence a line) kept as a plain
+  source copy at `/Users/brands/Documents/Entwicklung/epics/alarmhandler`
+  (no remote configured). Both were compared for the semantics implemented
+  in `alhtreemodel.cpp` (group counters count every channel in all ancestor
+  groups, disabled channels count as NO_ALARM, `$FORCEPV` replaces the masks
+  of the subtree, count filter delays instead of dropping). Where the two
+  versions differ, upstream wins: `$ALARMCOUNTFILTER` with count 0/-1 is
+  the documented seconds-only mode upstream (0 = both directions delayed,
+  -1 = only entering an alarm), while ALH 1.2.28 switched the filter off
+  for count 0. When they disagree with ALH.MD or older plan notes, the
+  sources win.
 
 Relevant for work here:
 
@@ -42,7 +57,9 @@ Relevant for work here:
   sources (`adlParserSrc/parser.c` from MEDM; `edlParserSrc/expString.cc`,
   `tag_pkg.cc`, `parserClass.cc` from EDM). For questions like "what does
   this adl/edl attribute mean?", the behavior of MEDM/EDM in the upstream
-  repos is the reference.
+  repos is the reference. The alh parser (`alhParserSrc/`) is a clean
+  re-implementation of `alConfig.c` (tolerant line dispatcher, same `$`
+  keyword order and defaults), not derived code.
 - Each parser is built as static + shared lib (`caQtDM_Parsers.pro`); the
   **edl side only on Unix**, Windows builds only the adl parser. There are
   also standalone converters: `adl2ui` (`caQtDM_Viewer/parser/`) and
@@ -54,6 +71,144 @@ Relevant for work here:
 - The static variants (`libadlParser.a`/`libedlParser.a`) are expected in
   the collect dir at link time — if missing there, the link fails (see
   Build section).
+
+### Parser linking (INTERIM state — to be resolved)
+
+Two coexisting linking patterns, per parser:
+
+- **prc (new pattern):** `libprcParser.a` is linked **statically into
+  libqtcontrols** on Linux (`caQtDM.pri`, QtControls scope; the static
+  lib builds with `-fPIC` for this). libqtcontrols.so is self-contained —
+  no DT_NEEDED, works with `CAQTDM_NORPATH` packaging, and the
+  UiConverterFactory works everywhere qtcontrols is loaded (viewer,
+  caInclude, Designer). macOS links the dylib with full path, Windows the
+  import lib (prcParser.dll ships in the MSI).
+- **alh (new pattern, like prc):** `libalhParser.a`/`.dylib`/`alhParser.lib`
+  (`caQtDM_Parsers/alhParserSrc`, model + parser + ui generator for alh
+  `.alhConfig` files) is linked into libqtcontrols the same way as prc;
+  `alhParser.dll` ships in both WiX installers, brew patches the install
+  name. Consumers: `AlhConverterAdapter` in `uiconverter.cpp` (suffix
+  `alhconfig`, gated by `ALH_FILES` in qtdefs.pri, not on MOBILE) and the
+  widget `caAlarmTree` (`caalarmtree.*`, `alhtreemodel.*`). The widget follows
+  the classic pattern: it parses its configuration in `loadConfiguration()`
+  and lists the pvs (`requestedPvs()`, specData[0] = node id or aux index);
+  `caqtdm_lib.cpp` has explicit cases in HandleWidget (addMonitor loop,
+  MonitorList, log target), Callback_UpdateWidget (`dataUpdate()`),
+  DisplayContextMenu and mousePressEvent; writes come back through the
+  `writeRequested` signal (`Callback_AlarmTreeWrite`, checks accessW) and
+  `$FORCEPV_CALC` through the directly connected `calcRequested` signal
+  (`Callback_AlarmTreeCalc`, EPICS postfix/calcPerform). `caalarmtree.h`
+  only forward-declares the model, so the lib needs no parser include path;
+  it is still kept out of the umbrella header `src/QtControls` and included
+  explicitly by the lib and the monitors plugin.
+  Debug CLI `alh2ui` (`caQtDM_Viewer/parserALH`) builds only with
+  `CAQTDM_ALH2UI=1` and is never installed or packaged.
+- **adl/edl (legacy pattern):** their symbols (via `parseotherfile.cpp`
+  in QtControls) stay **unresolved** in libqtcontrols.so; the viewer
+  links `-ladlParser/-ledlParser` on top (`caQtDM.pri` viewer scope).
+  Consequence: every executable must link them itself, and the Designer
+  cannot resolve these paths.
+
+This mixed state is transitional and should be resolved by migrating
+adl/edl to the static pattern (then drop the viewer link lines and the
+macOS dylib special cases; caInclude could then load .adl/.edl in the
+Designer too). Never add a `-l<parser>` line to the QtControls scope
+while both `.a` and `.so` exist in the collect dir — ld picks the `.so`
+and NORPATH package builds break (RPM link failure 2026-08).
+
+Runtime converter selection (`caQtDM_QtControls/src/uiconverter.{h,cpp}`,
+`UiConverterFactory`): dispatch by file suffix — `prc` always, `adl`/`edl`
+only under `ADL_EDL_FILES`. For prc, env `CAQTDM_CONVERTER_PRC=new|old`
+(compat alias `CAQTDM_PRC_CONVERTER=1` = new) picks `ParsePrcFile` (new)
+vs `ParsePepFile` (old); PEP panels use the `.prc` extension. Callers:
+caInclude and `caqtdm_lib.cpp`. Note caInclude itself only loads `.ui`
+and `.prc` — any other extension in its file property is replaced by
+`.ui` (`cainclude.cpp`, format switch).
+
+## QtControls: widgets & Designer plugins
+
+- **Four Designer plugin groups** (`caQtDM_QtControls/plugins/`, one .pro
+  each): `qtcontrols_controllers` (caNumeric, caSlider, caMenu,
+  caTextEntry, …), `qtcontrols_graphics` (caFrame, caLabel, caGraphics,
+  caInclude, …), `qtcontrols_monitors` (caLineEdit, caThermo,
+  caCartesianPlot, caCamera, caCalc, genSoftPV, …),
+  `qtcontrols_utilities` (replaceMacro, wmSignalPropagator,
+  caShellCommand, caScriptButton, …). All include `plugins/plugins.pri`
+  (`TEMPLATE = lib` + `CONFIG += plugin`, DESTDIR
+  `$(CAQTDM_COLLECT)/designer`). New widget = widget class +
+  `d_plugins.append(...)` in the matching `*_plugin.cpp` + pixmap +
+  entry in `designerPluginTexts.h`.
+- **designer vs uiplugin:** desktop builds use `QT += designer`,
+  ios/android (MOBILE) `uiplugin` (Qt6 android: neither — plugins are
+  linked statically). The conditions differ slightly between
+  `caQtDM_QtControls.pro` and `plugins/plugins.pri`.
+- **`DESIGNER_TOOLTIP_DESCRIPTIONS`** (qtdefs.pri): enables tooltip
+  descriptions in the widgets' domXml — historically for PSI's patched
+  Qt 4.8.2 designer, also set for Qt 5 (> 5.5), NOT set for Qt 6.
+  Caution (qtdefs.pri): set for a designer that doesn't understand it,
+  the widgets disappear from the Designer entirely.
+- **`caWidgetInterface`** (`src/caWidgetInterface.h`): opt-in abstract
+  interface (caDataUpdate, caActivate, getWidgetInfo, createContextMenu,
+  getDragText) meant to move per-widget special cases out of
+  `caqtdm_lib.cpp` — the dispatcher probes it via `dynamic_cast` and
+  falls back to the classic type checks. So far only `caLineDraw`
+  implements it; it is NOT a repo-wide widget interface (caAlarmTree used
+  it briefly in 2026-10 and was moved back to the classic pattern: the lib
+  decides what to subscribe to and executes all writes).
+- **`wmSignalPropagator`** (utilities group): Designer bridge from panel
+  widgets to window operations of the surrounding main window (close,
+  reload, show*, print, resize; `caqtdm_lib.cpp` collects instances and
+  connects the `wm*` signals). Despite the name it has NO relation to
+  the HMI event bus.
+- `qtdefinitions.h`: small global defines used everywhere, e.g.
+  `qasc(x)` (= `x.toLatin1().constData()`) and `MAX_STRING_LENGTH`.
+
+## caQtDM_Lib: core objects & data flow
+
+- **`knobData`** (`src/knobData.h`, plain C struct, extern "C"): one
+  record per widget-channel connection — pv name, widget pointer
+  (`dispW`), plugin pointer/name, and the embedded **`epicsData edata`**
+  (connection state, fieldtype, status/severity, limits, precision,
+  units, `rvalue`/`ivalue`, vector data `dataB`, `monitorCount` vs
+  `displayCount`, per-channel `repRate`, default 5 Hz).
+- **`MutexKnobData`** (`src/mutexKnobData.{h,cpp}`): thread-safe store
+  of all knobData records + the softPV lists. Control-system plugins
+  deliver updates from their own threads via
+  `SetMutexKnobDataReceived()`; a timer (starts at 10 Hz, adapts to the
+  fastest requested repRate) compares monitorCount/displayCount and
+  triggers the widget repaint in `caqtdm_lib.cpp` — widgets are never
+  updated directly from plugin threads.
+- **C wrappers** for EPICS C callbacks: `mutexKnobDataWrapper.h`
+  (`C_SetMutexKnobDataReceived`, `C_DataLock`, …) and
+  `messageWindowWrapper.h` (`C_postMsgEvent`, see Logging).
+- **`loadPlugins`** (`src/loadPlugins.{h,cpp}`): fills a
+  `QMap<QString, ControlsInterface*>`; `caqtdm_lib.cpp` routes each PV
+  to its plugin by prefix (`epics3://`, `internal://`, …).
+- **`CaQtDM_Lib`** (`src/caqtdm_lib.cpp`): central dispatcher — loads
+  the .ui, replaces macros, creates the monitors per widget type and
+  handles display/write logic (huge file, grep instead of reading).
+  The three key functions:
+  - `scanWidgets(list, macro)`: after loading a panel, walks all child
+    widgets in three passes (primary softPVs working on their own value
+    first, then other softPVs, then everything else) and calls
+    HandleWidget for each.
+  - `HandleWidget(w, macro, firstPass, treatPrimary)`: per-widget setup —
+    reads the channel/property definitions, applies macros, creates the
+    knobData monitors and wires the widget signals.
+  - `Callback_UpdateWidget(indx, w, units, fec, String, data)`: slot for
+    `MutexKnobData::Signal_UpdateWidget` (GUI thread) — the giant
+    per-widget-type switch that pushes new data into the widget.
+- **caInclude special case** (inside `HandleWidget`, caqtdm_lib.cpp
+  ~2639–3100): the included panel is instantiated by the DISPATCHER, not
+  by the widget itself — QUiLoader for `.ui`, UiConverterFactory for
+  `.prc`, placed into a frame/grid layout built at load time. One copy
+  per macro-list entry / item count (`qMax(macroList.count(),
+  getItemCount())`), stacked Row/Column/RowColumn/ColumnRow or free
+  `Positions`; each copy gets its own macro set (`treatMacro`,
+  `savedMacro[level]`). Nested includes recurse depth-first via
+  `scanWidgets()` with a `level`/`cainclude_path` stack, so relative
+  paths resolve against the including file. With `Positions` stacking,
+  `Callback_UpdateWidget` moves/resizes the copies at runtime via PVs.
 
 ## Build
 
@@ -124,7 +279,7 @@ always on.
   conversion; plugins are imported statically (DEFINES
   BSREAD/EPICS4/ARCHIVE* in `qtdefs.pri`).
 
-### macOS recipe (working, July 2026)
+### macOS recipe 
 
 - Qt `/usr/local/Qt-6.10.1/bin` in PATH (Homebrew Qt 6.11 lacks
   Qt5Compat/QTextCodec); Qwt 6.3.0 as a framework build:
@@ -151,12 +306,32 @@ Two separate levels — do not mix them up:
 
 1. **Developer/operations logging: Qt logging categories.** New code logs
    with `qCDebug/qCInfo/qCWarning(<category>)`, NOT with bare `qDebug()`.
-   Categories are declared in `caQtDM_Lib/src/caQtDM_Lib_global.h`
-   (`Q_DECLARE_LOGGING_CATEGORY`) and defined in the respective module
-   .cpp: `Q_LOGGING_CATEGORY(name, "caqtdm.<area>.<module>")` — naming
-   scheme `caqtdm.lib.*`, `caqtdm.viewer.*`, `caqtdm.web.*`,
-   `caqtdm.extern.c`. For a new module, create its own category following
-   this pattern.
+   There is NO `caQtDM_Log` macro — logging goes exclusively through the
+   `qC*` macros on categories. Categories are declared
+   (`Q_DECLARE_LOGGING_CATEGORY`) in the module's global header and
+   defined in the respective module .cpp:
+   `Q_LOGGING_CATEGORY(name, "caqtdm.<area>.<module>")`.
+   Declaration headers per area:
+   - `caQtDM_Lib/src/caQtDM_Lib_global.h` — lib and web categories
+     (web ones under `#ifdef WEB`)
+   - `caQtDM_QtControls/src/qtcontrols_global.h` — widget categories
+     (largest group, ~67)
+   - `caQtDM_Plugins/caQtDM_Plugins_global.h` — plugin categories
+   - `caQtDM_Viewer/src/loggingcategories.h` — viewer categories
+   - `caQtDM_Parsers/prcParserSrc/prcparserdefs.h` — prc parser
+   - `caQtDM_Parsers/alhParserSrc/alhparserdefs.h` — alh parser
+     (`caqtdm.parsers.alh`); alarm events of caAlarmTree go to
+     `caqtdm.alarm.events` at **info** level (one JSON line per event,
+     defined in `caalarmtree.cpp`) — visible with the default rules
+   Naming scheme: `caqtdm.lib.*`, `caqtdm.widgets.*`, `caqtdm.viewer.*`,
+   `caqtdm.web.*`, `caqtdm.plugins.*`, `caqtdm.parsers.*`,
+   `caqtdm.logging.*` (the log handlers themselves), `caqtdm.extern.c`.
+   For a new module, create its own category following this pattern.
+   Caveat: widget categories used inside `caqtdm_lib.cpp` are defined
+   there a second time (`#ifndef MOBILE` block, separate translation
+   unit) — keep both strings identical when touching one of them.
+   Category strings are user-visible via `QT_LOGGING_RULES` — renaming
+   existing ones breaks users' logging rules (ask first).
 2. **User-facing messages: the MessageWindow**
    (`caQtDM_Lib/src/MessageWindow.*`, dock "caQtDM Messages", max. 400
    lines). Filled thread-safely via `postMsgEvent()` (custom event);
@@ -170,7 +345,8 @@ Central infrastructure (`caQtDM_Viewer/src/logging/`):
 installs the `qInstallMessageHandler` and dispatches every message as a
 structured log record (UTC timestamp in ms, level, message,
 file:function:line, category, PID) to the configured handlers (own
-thread):
+thread). The `CAQTDM_LOGGING_*` env vars below are RUNTIME configuration
+(read at viewer startup) — they are not qtdefs.pri build switches:
 
 - Selection via env `CAQTDM_LOGGING_HANDLERS` (comma-separated):
   `console` (default), `file`, `syslog` (Unix only), `logstash` (HTTP).
@@ -218,24 +394,37 @@ Consequence for work here: feature work belongs on Development (or a
 branch off it); fixes that surface during the test phase land on Release
 first and may need to be carried back to Development.
 
-## Ongoing work / branches (as of July 2026 — verify branch state)
+## Ongoing work / branches 
 
-- **`feature/caNumeric`**: major rework of ENumeric/SNumeric (pow10ll,
-  transformNumberSpace, suppression, auto digit shift) + test suite
-  `tst_qtcontrols/tst_numeric_suite.h`. Numeric work only against this
-  state, not against Development.
 - **`feature/internalChannel`**: internal plugin with caSTRING support;
-  intended to replace softPVs in the long run.
+  intended to replace softPVs in the long run. Core is already on
+  Development (`caQtDM_Plugins/internal/internal_channel.{h,cpp}`):
+  simulated channels `internal://NAME[.FIELD]`, configured via JSON with
+  EPICS field names (assembled by the genSoftPV widget). Each channel
+  stores its value in a `NativeValue` struct in the channel's native
+  EPICS type — int16/int32/float/double/enum/char, selected by JSON
+  `type` (double/float/int/long/enum/string/char) into `fieldtype`; only
+  the member matching `fieldtype` is used, and writes get the native
+  type's truncation/wraparound (like the epics3 plugin). caSTRING
+  channels generate strings from a regex pattern; `doubleValue` then
+  holds the enumeration index.
 - **Paused:** caCalc `%TimeStamp(A)%` -> string into an internalPV (fully
   planned, not yet implemented). Key decisions: no controlsinterface.h
   change, the calc expression is the routing switch, genSoftPV (dataType
   String) defines the channel, format local ISO 8601.
 - **HMI event bus** (`caQtDM_Lib/src/hmisharedeventbus.*`): hardened
   2026-07 on the Release branch (locked copy-then-emit, 10-minute cleanup
-  with lowest-PID election, slot ownership check). Critical: Release and
-  Development had incompatible bus implementations with an identical SHM
-  key (`caQtDM_HmiSharedEventBus_SharedMem_<uid>`) — mixed builds under
-  one user share an incompatible segment. Locking uses exclusively
+  with lowest-PID election, slot ownership check). Cleanup mechanics
+  (`performCleanupCheck`): every `CLEANUP_INTERVAL_MS` (10 min) the
+  lowest registered pid is elected as cleaner (no OS liveness check); a
+  cleanup announces itself via `CleanupStarted` and waits
+  `CLEANUP_GRACE_MS` (150 ms) so peers can poll it before the ring is
+  wiped. Safety net for a dead cleaner: peers take over once no cleanup
+  was observed for `2*CLEANUP_INTERVAL_MS +
+  slotIndex*4*CLEANUP_GRACE_MS` — staggered per slot so concurrent
+  takeovers stay rare; an observed `CleanupStarted` resets the clock.
+  SHM key: `caQtDM_HmiSharedEventBus_SharedMem_<uid>`. Locking uses
+  exclusively
   `QSharedMemory::lock()` (never mix in QSystemSemaphores!). **No
   layout/key changes without asking** — the user explicitly rejected key
   versioning. When adding event types, update `LAST_EVENT_TYPE`; never
@@ -312,9 +501,10 @@ platform.
   conversion (only .ui), control-system plugins imported statically
   (DEFINES BSREAD/EPICS4/ARCHIVE* in fileopenwindow).
 - **Android:** CI is `.github/workflows/build-android.yml` (daily + PR):
-  Qt 6.11.1 is built from source (host `gcc_64` + `android_arm64_v8a`),
-  OpenSSL 3.5.5 (own SSL API level 28), Qwt 6.3, EPICS R7.0.10, NDK 27.2,
-  Android API 36, ABI arm64-v8a; switches CAQTDM_NORPATH/GPS/MODBUS/OPCUA
+  Qt 6.12.1 is built from source (host `gcc_64` + `android_arm64_v8a`),
+  OpenSSL 3.5.5 (own SSL API level 28), Qwt 6.3, EPICS R7.0.10, NDK r30,
+  SDK `android-37.0`, Build Tools 37.0.0, JDK 21, ABI arm64-v8a;
+  switches CAQTDM_NORPATH/GPS/MODBUS/OPCUA
   = 1. Manifest/Gradle/resources live under `caQtDM_Viewer/src/Android/`.
 - **iOS:** no CI workflow — built locally (Qt for iOS + Xcode).
   Assets/Info.plist under `caQtDM_Viewer/src/IOS/`; parser libs for iOS in
@@ -323,6 +513,131 @@ platform.
   versions `mkspecs/features/toolchain.prf` had to be extended with
   `cxx_flags += -arch $$QMAKE_APPLE_DEVICE_ARCHS`, otherwise even parsing
   the .pro files fails.
+
+#### iOS pitfalls (verified against the Qt 6.10.1/6.12.0 sources, Oct 2026)
+
+Start sequence — the single most important rule:
+
+- Qt for iOS (`qtentrypoint_ios.mm`) runs the app's `main()` on its own
+  stack *inside* `applicationDidFinishLaunching`. Only the FIRST
+  `QEventLoop::exec()` longjmps back so that `UIApplicationMain` can
+  finish launching (key window, active state). Everything in `main()`
+  before that first `exec()` therefore runs in the launch phase.
+- Consequence: never create or show a window, and never run a nested
+  `exec()` of a dialog, before the launch has finished. `caQtDM.cpp` has
+  a `MOBILE_IOS` launch loop (wait for `Qt::ApplicationActive`, 3 s
+  timeout) in front of `FileOpenWindow` for exactly this reason. It
+  replaces a side effect of the `PipeReader` block, whose nested
+  `exec()` used to be the first `exec()` on iOS (TARGET_OS_MAC is also
+  defined on iOS). If the loop is removed, the `configDialog::exec()`
+  inside the `FileOpenWindow` constructor becomes the first `exec()`,
+  the dialog is created mid-launch, and UIKit will not show the
+  on-screen keyboard for its line edits any more.
+- `FileOpenWindow` is never shown on MOBILE unless the debug window was
+  enabled in the start dialog (`debugWindowEnabled()`). Do not re-add the
+  old trick of hiding it from inside its own `QEvent::Show`: Qt sends
+  `QShowEvent` before `show_sys()`, so the widget ends up hidden while
+  its `QUIView` is natively visible, full-screen, transparent and the
+  key/focus window — touches then hit a hidden widget and are dropped
+  until something else (e.g. a QComboBox popup) re-activates the panel.
+  New panels are activated explicitly in `loadMainWindow()` (immediately
+  and once more via a 0 ms timer after the splash screen's
+  `deleteLater()`). The same hazard existed on Android (every `QWindow`
+  is a native `QtWindow` view there, touches are routed by view id, and
+  `setVisible(true)` also calls `requestActivateWindow()`/`raise()`);
+  the old PR #150 "android-panel-clickability" fought the same symptom.
+  The `MOBILE` guard covers Android, but this has only been verified at
+  runtime on iOS (no local Android toolchain; the Android CI only builds).
+
+Touch / keyboard behaviour (Qt widgets on iOS):
+
+- `SetFocusOnTouchRelease` is on, so widgets take focus on release. A
+  `QComboBox` opens its popup on release only when it already has focus.
+  For an *editable* combo the focus proxy is the combo itself with
+  `WA_InputMethodEnabled`, i.e. focus == on-screen keyboard, which then
+  covers the (non-native) popup list. In Qt 6.12 the native picker is
+  only used under `Q_OS_MACOS`, not on iOS. `configDialog.cpp` solves it
+  for the start dialog (`MOBILE_IOS` only): a press on the combo frame
+  (arrow) drops focus and sets `NoFocus` until release, where the popup
+  is opened manually; the line edit keeps the normal focus path. Android
+  has no `SetFocusOnTouchRelease` hint, gives focus on press and opens
+  the popup on press, so the release lands in the popup — the same
+  filter there would leave the combo stuck at `NoFocus`. Toggling
+  `WA_InputMethodEnabled` does NOT work: `QComboBox::inputMethodQuery`
+  forwards to the line edit, which answers `ImEnabled` from
+  `isEnabled() && !isReadOnly()`, and `QIOSInputContext::showInputPanel()`
+  is a no-op (the keyboard follows the focus object only).
+- `QIOSWindow::setVisible(true)` auto-activates (makeKeyWindow +
+  becomeFirstResponder); popups are not activated when their transient
+  parent chain contains the focus window; `touchesBegan` auto-activates
+  the touched window. Qt delivers touches asynchronously on iOS.
+
+Diagnostics on iOS:
+
+- Qt's own `qt.qpa.input.methods` (`qImDebug`) and the other `qt.qpa.*`
+  debug output are compiled out in a release Qt (`QT_NO_DEBUG`), which is
+  how the iOS Qt is built — a `QT_LOGGING_RULES` rule for them can never
+  print anything. Use caQtDM categories (`caqtdm.viewer.*`, incl.
+  `caqtdm.viewer.configdialog`) instead; `qCDebug` is only removed by
+  `QT_NO_DEBUG_OUTPUT`, which is not set.
+- `QLoggingRegistry` reads `QT_LOGGING_RULES` on iOS exactly once, at the
+  first category use, which happens in the static platform plugin BEFORE
+  `main()` (the re-read in `QCoreApplication` exists for Android only).
+  A `setenv()` in `main()` is too late. Set the variable in the Xcode
+  scheme (Run → Arguments → Environment); the qmake-generated shared
+  scheme does not contain it and a qmake re-run may drop it again. The
+  `GeneralLogHandler`'s `*.debug=false` is an API rule and is overridden
+  by environment rules. Console output goes to `std::cout`, visible only
+  when the app is launched from Xcode.
+- iOS Simulator: "I/O → Keyboard → Connect Hardware Keyboard" (⇧⌘K) is
+  on by default; the on-screen keyboard is then created as
+  `minimized = YES` with height 0 and never appears, although Qt's focus,
+  `ImEnabled` and input-view placement are all correct. Check with
+  `xcrun simctl spawn <udid> log show --last 5m --predicate
+  'eventMessage CONTAINS[c] "hardware"'` (look for
+  `_hardwareKeyboardAvailable = YES`). The simulator's pasteboard sync
+  can also pop up a modal "paste from CoreSimulatorBridge" permission
+  dialog that swallows taps — take a device screenshot before debugging
+  Qt code.
+- Quick compile check without building in the tree: `clang++
+  -fsyntax-only` with the desktop flags from `caQtDM_Viewer/Makefile`
+  (desktop) and, for the simulator, `xcrun --sdk iphonesimulator`,
+  `-target arm64-apple-ios18.0-simulator`, `-F<Qt_sim>/lib` plus the
+  framework `Headers` dirs, `-DMOBILE -DMOBILE_IOS -DQT_NO_DEBUG`, Qwt
+  sim sources and EPICS `include/os/iOS`. Do not run `make -n` in the
+  tree: it may re-run qmake and bake an empty QWT path into the
+  Makefile. The Xcode project (`caQtDM_Viewer/caQtDM.xcodeproj`) is
+  generated by qmake and pins the Qt version it was generated with; for
+  another Qt it must be regenerated.
+- Swipe panel switching (`caQtDM_Lib/src/fingerswipegesture.cpp`,
+  `CaQtDM_Lib::fingerswipeTriggered`, `FileOpenWindow::cycleWindows`):
+  the recognizer keeps the window-local start (`m_startPos`, for
+  `childAt()`) and the global start (`m_startScreenPos`, for the
+  direction tests against the global `m_currentPos`) apart, triggers
+  only after 10 px of real movement (a tap is not a swipe), restores the
+  original window position and central widget on TouchEnd AND
+  TouchCancel (iOS cancels touches for system gestures), and re-attaches
+  a left-over central widget at the next TouchBegin. Only the finished
+  gesture is evaluated. `cycleWindows(from)` picks the window after the
+  one the swipe came from (`sender()` of `Signal_NextWindow`), not a
+  stale creation-order index — `activWindow` is reset to 0 on every
+  load and never adjusted on close. The Android-only exclusion list of
+  controls at TouchBegin does not exist on iOS. The recognizer is
+  registered in the `FileOpenWindow` constructor BEFORE `startTimer(1000)`:
+  registering it at the end of the constructor (as before) left the first
+  panel without a valid swipe grab, because `mustOpenFile` is already set
+  and plugin initialisation processes events (`archiveSF_plugin.cpp`
+  calls `QApplication::processEvents()`), so the timer loaded the first
+  panel while `fingerSwipeGestureType` was still unset. Symptom: swipes
+  work on every panel except the first one, so after swiping a second
+  panel away it can never be swiped back. The recognizer must NOT set a
+  hot spot: with a hot spot `QGestureManager::deliverEvents` guesses the
+  target widget via `QApplication::topLevelAt()`, which on iOS returns
+  the last created full-screen window instead of the one on top, so the
+  gesture event (and `Signal_NextWindow`) came from the wrong panel and
+  `cycleWindows()` re-raised the window that was already in front.
+  Without a hot spot the gesture context (the window that grabbed the
+  gesture) is the target.
 
 ## caQtDM_Web & qnovnc platform plugin
 
@@ -355,9 +670,11 @@ platform.
   `caQtDM_docs/build/html`.
 - Publishing: `.github/workflows/docs-deployment.yml` deploys manually
   (workflow_dispatch) to GitHub Pages.
-- Open documentation state: internalPVs are not yet described in the
-  manual (docs are being written separately); the paused caCalc
-  %TimeStamp% plan only foresees a small snippet for the calc list.
+- The internal plugin and genSoftPV are documented in the manual
+  (sections `Internal Plugin` under Plugins, anchor `internal`, and
+  `genSoftPV` after caCalc, anchor `genSoftPV`) — extend those when the
+  plugin changes. Open: the paused caCalc %TimeStamp% plan only foresees
+  a small snippet for the calc list.
 
 ## Working rules (repo-specific)
 

@@ -607,6 +607,10 @@ caQtDM_QtControls {
 		DESTDIR = $$(CAQTDM_COLLECT)
  		INCLUDEPATH += $$(QWTINCLUDE)
                 LIBS += -L$$(QWTLIB) -l$$(QWTLIBNAME)
+                # static on purpose: keeps libqtcontrols.so self-contained
+                # (no DT_NEEDED on libprcParser.so, works with CAQTDM_NORPATH)
+                LIBS += $$(CAQTDM_COLLECT)/libprcParser.a
+                LIBS += $$(CAQTDM_COLLECT)/libalhParser.a
                 caqtdm_rpath {
                     LIBS += -Wl,-rpath,$(QWTLIB)
                 }
@@ -624,6 +628,8 @@ caQtDM_QtControls {
                            LIBS += $(CAQTDM_COLLECT)/libadlParser.dylib
                            LIBS += $(CAQTDM_COLLECT)/libedlParser.dylib
                         }
+                LIBS += $(CAQTDM_COLLECT)/libprcParser.dylib
+                LIBS += $(CAQTDM_COLLECT)/libalhParser.dylib
   	}
 
 	ios | android {
@@ -646,10 +652,14 @@ caQtDM_QtControls {
     		win32-g++ {
       			INCLUDEPATH = $(QWTHOME)/src
                         LIBS += $$(QWTLIB)/lib$$(QWTLIBNAME).a
+                        LIBS += $$(CAQTDM_COLLECT)/libprcParser.a
+                        LIBS += $$(CAQTDM_COLLECT)/libalhParser.a
      		}
      		win32-msvc* || msvc{
         		DEFINES += QTCON_MAKEDLL _CRT_SECURE_NO_WARNINGS
                         CONFIG += Define_Build_qwt Define_Build_objDirs Define_Symbols Define_Build_OutputDir
+                        LIBS += $$(CAQTDM_COLLECT)/prcParser.lib
+                        LIBS += $$(CAQTDM_COLLECT)/alhParser.lib
      		}
 	}
 }
@@ -821,6 +831,8 @@ caQtDM_Viewer {
                            caqtdmlibs.files += $$(CAQTDM_COLLECT)/libadlParser.dylib
                            caqtdmlibs.files += $$(CAQTDM_COLLECT)/libedlParser.dylib
                 }
+                caqtdmlibs.files += $$(CAQTDM_COLLECT)/libprcParser.dylib
+                caqtdmlibs.files += $$(CAQTDM_COLLECT)/libalhParser.dylib
                 QMAKE_BUNDLE_DATA += plugins caqtdmlibs
                 calib.path = Contents/Frameworks
 #                calib.files = $$(EPICS_BASE)/lib/darwin-x86/libca.3.14.12.dylib
@@ -897,6 +909,10 @@ caQtDM_Viewer {
                                     plugins_opcua.path = Contents/PlugIns/controlsystems
                                     plugins_opcua.files += $$(CAQTDM_COLLECT)/controlsystems/libopcua_plugin.dylib
                                     QMAKE_BUNDLE_DATA += plugins_opcua
+                                    # Qt OPC UA backend plugin, not handled by macdeployqt
+                                    opcua_backend.path = Contents/PlugIns/opcua
+                                    opcua_backend.files += $$[QT_INSTALL_PLUGINS]/opcua/libopen62541_backend.dylib
+                                    QMAKE_BUNDLE_DATA += opcua_backend
                                 }
 
         }
@@ -911,6 +927,8 @@ caQtDM_Viewer {
                     CONFIG += release
                     LIBS += $$OUT_PWD/../caQtDM_Lib/libcaQtDM_Lib.a
                     LIBS += $$OUT_PWD/../caQtDM_QtControls/libqtcontrols.a
+                    LIBS += $$(CAQTDM_COLLECT)/libprcParser.a
+                    LIBS += $$(CAQTDM_COLLECT)/libalhParser.a
 
                     LIBS += $$OUT_PWD/../caQtDM_QtControls/plugins/libqtcontrols_controllers_plugin.a
                     LIBS += $$OUT_PWD/../caQtDM_QtControls/plugins/libqtcontrols_monitors_plugin.a
@@ -919,6 +937,7 @@ caQtDM_Viewer {
                     LIBS += $$OUT_PWD/../caQtDM_Plugins/demo/libdemo_plugin.a
                     LIBS += $$OUT_PWD/../caQtDM_Plugins/epics3/libepics3_plugin.a
                     LIBS += $$OUT_PWD/../caQtDM_Plugins/archive/archiveSF/libarchiveSF_plugin.a
+                    LIBS += $$OUT_PWD/../caQtDM_Plugins/archive/archiveHTTP/libarchiveHTTP_plugin.a
                     LIBS += $$OUT_PWD/../caQtDM_Plugins/environment/libenvironment_plugin.a
 
                     opcua {
@@ -932,12 +951,7 @@ caQtDM_Viewer {
 					    LIBS += $$OUT_PWD/../caQtDM_Plugins/gps/libgps_plugin.a
                     }
                     epics7{
-					    LIBS += $$OUT_PWD/../caQtDM_Plugins/epics4/libepics4_plugin.a
-                        LIBS += $(EPICSLIB)/libpvAccess.a
-                        LIBS += $(EPICSLIB)/libpvAccessCA.a
-                        LIBS += $(EPICSLIB)/libpvData.a
-                        LIBS += $(EPICSLIB)/libpvaClient.a
-                        LIBS += $(EPICSLIB)/libnt.a
+                        LIBS += $$OUT_PWD/../caQtDM_Plugins/epics4/libepics4_plugin.a
                     }
 
                     ICON = $$PWD/caQtDM_Viewer/src/caQtDM.icns
@@ -969,6 +983,45 @@ caQtDM_Viewer {
                     #target.value = 18.0
 
                     QMAKE_MAC_XCODE_SETTINGS += target
+
+                    ###############################################################################
+                    # Code Signing settings needed only for iOS App Store
+                    ###############################################################################
+
+                    #bitcode.name = ENABLE_BITCODE
+                    #bitcode.value = YES
+                    #QMAKE_MAC_XCODE_SETTINGS += bitcode
+
+                    #bitcode_generator.name = BITCODE_GENERATION_MODE
+                    #bitcode_generator.value = bitcode
+                    #QMAKE_MAC_XCODE_SETTINGS += bitcode_generator
+
+                    #provisioning_profile_spec.name=PROVISIONING_PROFILE_SPECIFIER
+                    #provisioning_profile_spec.value = caQtDM Distribution
+                    #provisioning_profile_spec.value = caQtDM Provisioning Profile Development
+                    #QMAKE_MAC_XCODE_SETTINGS += provisioning_profile_spec
+
+                    #signing_identity.name = CODE_SIGN_IDENTITY
+                    #signing_identity.value = $$(CODE_SIGN_IDENTITY)
+                    #QMAKE_MAC_XCODE_SETTINGS += signing_identity
+
+                    #signing_identity.name = CODE_SIGN_IDENTITY
+                    #signing_identity.value = Apple Distribution: Helge Brands (Q6CFPW364S)
+                    #signing_identity.value = Apple Development: Helge Brands (8G5FY9T8QT)
+                    #QMAKE_MAC_XCODE_SETTINGS += signing_identity
+
+                    #setting.name = DEVELOPMENT_TEAM
+                    #setting.value = $$(CERTIFICATNUMBER)
+                    #QMAKE_MAC_XCODE_SETTINGS += setting
+                    #setting.name = DEVELOPMENT_TEAM
+                    #setting.value = Q6CFPW364S
+                    #QMAKE_MAC_XCODE_SETTINGS += setting
+
+                    #payload_dir.target = $$OUT_PWD/Release-iphoneos/Payload
+                    #payload_dir.commands = @test -d $$OUT_PWD/Release-iphoneos/Payload || mkdir -p $$OUT_PWD/Release-iphoneos/Payload
+                    #payload_dir.depends = $$OUT_PWD/Release-iphoneos
+                    #QMAKE_EXTRA_TARGETS += payload_dir
+
                     assetIcon.name = ASSETCATALOG_COMPILER_APPICON_NAME
                     assetIcon.value = AppIcon
                     launchImage.name = ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME
@@ -984,76 +1037,21 @@ caQtDM_Viewer {
                     QMAKE_INFO_PLIST += $$PWD/caQtDM_Viewer/src/IOS/Info.plist
                     QMAKE_ASSET_CATALOGS += $$PWD/caQtDM_Viewer/src/IOS/Assets.xcassets
                     QMAKE_IOS_LAUNCH_SCREEN += $$PWD/caQtDM_Viewer/src/IOS/LaunchScreen.storyboard
-#actually, I have a problem with ios, it seems that iphonesimulator is defined too and wants than the library of simlator
-# I comment it out now
-                    CONFIG(iphonesimulator,iphoneos|iphonesimulator): {
-                         message("caQtDM_viewer configuration : iphonesimulator")
-                         # when .dylib and .a in same directory, macos takes .dylib, so separate the libraries
-                         LIBS += $$(EPICS_BASE)/lib/ios-x86/libca.a
-                         LIBS += $$(EPICS_BASE)/lib/ios-x86/libCom.a
-                         LIBS += $$(QWTHOME)/lib/lib$$(QWTLIBNAME).a
-                         #LIBS += $$(QWTHOME)/lib/lib$$(QWTLIBNAME)_iphonesimulator.a
-                         # build simulator only for 32 bit
-                         INCLUDEPATH += $$(QWTHOME)/src
-                         QMAKE_LFLAGS += -all_load
-                         QMAKE_APPLE_SIMULATOR_ARCHS="arm64 x86_64"
+                    LIBS += $(EPICSLIB)/libca.a
+                    LIBS += $(EPICSLIB)/libCom.a
+                    epics7 {
+                        LIBS += $(EPICSLIB)/libdbCore.a
+                        LIBS += $(EPICSLIB)/libdbRecStd.a
+                        LIBS += $(EPICSLIB)/libnt.a
+                        LIBS += $(EPICSLIB)/libpvAccess.a
+                        LIBS += $(EPICSLIB)/libpvAccessCA.a
+                        LIBS += $(EPICSLIB)/libpvAccessIOC.a
+                        LIBS += $(EPICSLIB)/libpvaClient.a
+                        LIBS += $(EPICSLIB)/libpvData.a
+                        LIBS += $(EPICSLIB)/libpvDatabase.a
+                        LIBS += $(EPICSLIB)/libqsrv.a
                     }
-                    CONFIG(iphoneos,iphoneos|iphonesimulator): {
-                        message("caQtDM_viewer configuration : iphoneos")
-                         LIBS += $$(EPICS_BASE)/lib/ios-arm/libca.a
-                         LIBS += $$(EPICS_BASE)/lib/ios-arm/libCom.a
-                         LIBS += $$(QWTHOME)/lib/lib$$(QWTLIBNAME).a
-
-                         ###############################################################################
-                         # Code Signing settings needed only for iOS App Store
-                         ###############################################################################
-
-                         #bitcode.name = ENABLE_BITCODE
-                         #bitcode.value = YES
-                         #QMAKE_MAC_XCODE_SETTINGS += bitcode
-
-                         #bitcode_generator.name = BITCODE_GENERATION_MODE
-                         #bitcode_generator.value = bitcode
-                         #QMAKE_MAC_XCODE_SETTINGS += bitcode_generator
-
-                         #provisioning_profile_spec.name=PROVISIONING_PROFILE_SPECIFIER
-                         #provisioning_profile_spec.value = caQtDM Distribution
-                         #provisioning_profile_spec.value = caQtDM Provisioning Profile Development
-                         #QMAKE_MAC_XCODE_SETTINGS += provisioning_profile_spec
-
-                         #signing_identity.name = CODE_SIGN_IDENTITY
-                         #signing_identity.value = $$(CODE_SIGN_IDENTITY)
-                         #QMAKE_MAC_XCODE_SETTINGS += signing_identity
-
-                         #signing_identity.name = CODE_SIGN_IDENTITY
-                         #signing_identity.value = Apple Distribution: Helge Brands (Q6CFPW364S)
-                         #signing_identity.value = Apple Development: Helge Brands (8G5FY9T8QT)
-                         #QMAKE_MAC_XCODE_SETTINGS += signing_identity
-
-
-
-                         #setting.name = DEVELOPMENT_TEAM
-                         #setting.value = $$(CERTIFICATNUMBER)
-                         #QMAKE_MAC_XCODE_SETTINGS += setting
-                         #setting.name = DEVELOPMENT_TEAM
-                         #setting.value = Q6CFPW364S
-                         #QMAKE_MAC_XCODE_SETTINGS += setting
-
-                         payload_dir.target = $$OUT_PWD/Release-iphoneos/Payload
-                         payload_dir.commands = @test -d $$OUT_PWD/Release-iphoneos/Payload || mkdir -p $$OUT_PWD/Release-iphoneos/Payload
-                         payload_dir.depends = $$OUT_PWD/Release-iphoneos
-
-                         QMAKE_EXTRA_TARGETS +=payload_dir
-                    }
-                    epics4: {
-					                LIBS += $$OUT_PWD/../caQtDM_Plugins/epics4/libepics4_plugin.a
-                    }
-                    archiveSF:{
-					                LIBS += $$OUT_PWD/../caQtDM_Plugins/archive/archiveSF/libarchiveSF_plugin.a
-                    }
-                    archiveHTTP: {
-                            LIBS += $$OUT_PWD/../caQtDM_Plugins/archive/archiveHTTP/libarchiveHTTP_plugin.a
-                    }
+                    LIBS += $$(QWTLIB)/lib$$(QWTLIBNAME).a
 
         }
         android {
@@ -1077,6 +1075,8 @@ caQtDM_Viewer {
 
                         LIBS += $$(QWTLIB)/lib$$(QWTLIBNAME)_$${QT_ARCH}.a
                         LIBS += $(CAQTDM_COLLECT)/libqtcontrols_$${QT_ARCH}.a
+                        LIBS += $(CAQTDM_COLLECT)/libprcParser_$${QT_ARCH}.a
+                        LIBS += $(CAQTDM_COLLECT)/libalhParser_$${QT_ARCH}.a
                         LIBS += $(CAQTDM_COLLECT)/designer/libqtcontrols_controllers_plugin_$${QT_ARCH}.a
                         LIBS += $(CAQTDM_COLLECT)/designer/libqtcontrols_monitors_plugin_$${QT_ARCH}.a
                         LIBS += $(CAQTDM_COLLECT)/designer/libqtcontrols_graphics_plugin_$${QT_ARCH}.a
@@ -1322,7 +1322,7 @@ Define_Build_Python {
                     message("using MAC python settings")
                     DEFINES += PYTHON
                     LIBS += -L$(PYTHONLIB)  -lpython$(PYTHONVERSION)
-                    INCLUDEPATH += += $(PYTHONINCLUDE)
+                    INCLUDEPATH += $(PYTHONINCLUDE)
                 }
             }
         }

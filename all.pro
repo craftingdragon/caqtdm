@@ -77,10 +77,18 @@ caQtDM_Plugins.depends = caQtDM_Lib
    unix:{
         SUBDIRS += parserEDM
    }
+   SUBDIRS += parserPRC
    parser.file = caQtDM_Viewer/parser/parser.pro
    parser.depends = caQtDM_Parsers
    parserEDM.file = caQtDM_Viewer/parserEDM/parserEDM.pro
    parserEDM.depends = caQtDM_Parsers
+   parserPRC.file = caQtDM_Viewer/parserPRC/parserPRC.pro
+   parserPRC.depends = caQtDM_Parsers
+   caqtdm_alh2ui {
+      SUBDIRS += parserALH
+      parserALH.file = caQtDM_Viewer/parserALH/parserALH.pro
+      parserALH.depends = caQtDM_Parsers
+   }
    ADL_EDL_FILES {
       caQtDM_Lib.depends += caQtDM_Parsers
    }
@@ -94,15 +102,5 @@ caQtDM_QtControls.depends += caQtDM_Parsers
 archiveSF.depends = caQtDM_QtControls caQtDM_Lib
 archiveHTTP.depends = caQtDM_QtControls caQtDM_Lib
 
-iosArchitectures=arm64
-iosTarget=17.0
-
-# Set "Architectures"
-QMAKE_IOS_DEVICE_ARCHS = $$iosArchitectures
-
-# Set "Target"
-# QMAKE_IOS_DEPLOYMENT_TARGET = $$iosTarget
-
 # Set "Devices" (1=iPhone, 2=iPad, 1,2=Universal)
 # QMAKE_IOS_TARGETED_DEVICE_FAMILY = 2
-

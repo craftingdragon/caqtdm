@@ -86,6 +86,10 @@ ios {
   DEFINES += MOBILE_IOS
   QTPLUGIN += qjpeg qgif
   QMAKE_CXXFLAGS_WARN_ON = -w
+  QMAKE_APPLE_DEVICE_ARCHS = arm64
+  QMAKE_APPLE_SIMULATOR_ARCHS = arm64
+  QMAKE_IOS_DEPLOYMENT_TARGET = $$(IOS_DEPLOYMENT_TARGET)
+  isEmpty(QMAKE_IOS_DEPLOYMENT_TARGET): QMAKE_IOS_DEPLOYMENT_TARGET = 18.0
 }
 android {
   DEFINES += MOBILE_ANDROID
@@ -123,6 +127,19 @@ unix:!macx:{
 !MOBILE: {
     CONFIG += ADL_EDL_FILES
     DEFINES += ADL_EDL_FILES
+}
+
+# enable loading of alh alarm handler configurations (.alhConfig) via caAlarmTree
+!MOBILE: {
+    CONFIG += ALH_FILES
+    DEFINES += ALH_FILES
+}
+
+# debug/test only command line tool alh2ui (not installed, not packaged)
+_CAQTDM_ALH2UI = $$(CAQTDM_ALH2UI)
+!isEmpty(_CAQTDM_ALH2UI) {
+    message("alh2ui command line tool will be built")
+    CONFIG += caqtdm_alh2ui
 }
 
 
@@ -213,9 +230,9 @@ isEmpty(_CAQTDM_OPCUA) {
         QT_OPCUA_ENCRYPTION_HEADER = QtOpcUa/QOpcUaX509CertificateSigningRequest
 		exists($$quote($$[QT_INSTALL_HEADERS]/$$QT_OPCUA_ENCRYPTION_HEADER)) {
 		    DEFINES += QT_OPCUA_X509
-			message("Building OPCUA plugin with encryption.")
+		    message("Building OPC UA certificate generation support.")
 		} else {
-		    message("No QOpcUaX509 headers available, skipping OPCUA encryption.")
+		    message("No QOpcUaX509 headers available, skipping OPC UA certificate generation support.")
 		}
 	} else {
 	    message("Qt module opcua was not found, OPCUA plugin will not be built.")
@@ -1055,5 +1072,3 @@ DEFINES += QT_MESSAGELOGCONTEXT
 # special arguments &A and &T were implemented in shell commands
 # cabitnames, cachoice, cashellcommand : possibility to choose the font and size, buttons will be also separated by 2 pixels
 # in case of static visibility, channels will be ignored.
-
-

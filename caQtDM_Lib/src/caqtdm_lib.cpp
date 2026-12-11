@@ -82,10 +82,8 @@
 #endif
 
 #include "caqtdm_lib.h"
-#include "parsepepfile.h"
-#ifdef ADL_EDL_FILES
-#   include "parseotherfile.h"
-#endif
+#include "caalarmtree.h"      // not part of the QtControls umbrella header
+#include "uiconverter.h"
 #include "fileFunctions.h"
 
 #include "myMessageBox.h"
@@ -766,7 +764,7 @@ static QString webOpenPathFromDisplayPath(const QString &path)
 Q_LOGGING_CATEGORY(caQtDMLibLog, "caqtdm.lib.lib")
 Q_LOGGING_CATEGORY(fileIOLog, "caqtdm.lib.fileio")
 Q_LOGGING_CATEGORY(caHMILog, "caqtdm.lib.cahmi")
-Q_LOGGING_CATEGORY(caRelatedDisplayLog, "caqtdm.widgets.carelateddislay")
+Q_LOGGING_CATEGORY(caRelatedDisplayLog, "caqtdm.widgets.carelateddisplay")
 Q_LOGGING_CATEGORY(caShellCommandLog, "caqtdm.widgets.cashellcommand")
 Q_LOGGING_CATEGORY(caLabelLog, "caqtdm.widgets.calabel")
 Q_LOGGING_CATEGORY(caLabelVerticalLog, "caqtdm.widgets.calabelvertical")
@@ -810,7 +808,7 @@ Q_LOGGING_CATEGORY(caStripPlotLog, "caqtdm.widgets.castripplot")
 Q_LOGGING_CATEGORY(caTableLog, "caqtdm.widgets.catable")
 Q_LOGGING_CATEGORY(caWaveTableLog, "caqtdm.widgets.cawavetable")
 Q_LOGGING_CATEGORY(replaceMacroLog, "caqtdm.widgets.replacemacro")
-Q_LOGGING_CATEGORY(caScan2DLog, "caqtdm.widgets.scan2d")
+Q_LOGGING_CATEGORY(caScan2DLog, "caqtdm.widgets.cascan2d")
 #ifdef WEB
 Q_LOGGING_CATEGORY(webRelatedDisplay, "caqtdm.web.relateddisplay")
 #endif
@@ -987,22 +985,37 @@ CaQtDM_Lib::CaQtDM_Lib(QWidget *parent, QString filename, QString macro, MutexKn
                 this->deleteLater();
                 return;
             }
+#ifdef ALH_FILES
+        // alh alarm handler configuration: converter generates a panel with caAlarmTree + caAlarmLog
+        } else if(filename.endsWith(".alhConfig", Qt::CaseInsensitive)) {
+            UiConverterInterface *alhFile = UiConverterFactory::create(filename);
+            if(alhFile != (UiConverterInterface *) Q_NULLPTR) {
+                foreach(const QString &line, alhFile->errorString().split("\n", SKIP_EMPTY_PARTS))
+                    postMessage(QtWarningMsg, (char*) qasc(line));
+                if(alhFile->ok()) myWidget = alhFile->load(this);
+                delete alhFile;
+            }
+            if (!myWidget) {
+                QMessageBox::warning(this, tr("caQtDM"), tr("Error loading %1 (see messages)").arg(filename));
+                this->deleteLater();
+                return;
+            }
+#endif
 #ifdef ADL_EDL_FILES
         } else if(isMedmFile || isEdmFile) {
-            bool ok;
-            QString errorString = "";
-            ParseOtherFile *otherFile = new ParseOtherFile(filename, ok, errorString);
-            if(errorString.length() > 0) postMessage(QtDebugMsg, (char*) qasc(errorString));
-            if(ok) {
-                myWidget = otherFile->load(this);
+            UiConverterInterface *otherFile = UiConverterFactory::create(filename);
+            if(otherFile != (UiConverterInterface *) Q_NULLPTR) {
+                if(otherFile->errorString().length() > 0) postMessage(QtDebugMsg, (char*) qasc(otherFile->errorString()));
+                if(otherFile->ok()) {
+                    myWidget = otherFile->load(this);
+                }
+                delete otherFile;
             }
             if (!myWidget) {
                 QMessageBox::warning(this, tr("caQtDM"), tr("Error loading %1. Use designer to find errors").arg(filename));
                 this->deleteLater();
-                delete otherFile;
                 return;
             }
-            delete otherFile;
 #endif
         } else {
             qCCritical(fileIOLog) << "caQtDM -- internal error with fileName= " << filename;
@@ -3116,7 +3129,7 @@ void CaQtDM_Lib::HandleWidget(QWidget *w1, QString macro, bool firstPass, bool t
             openFile = fileName.mid(0, found);
         }
         qCDebug(caIncludeLog) << "use file" << fileName << openFile;
-        ParsePepFile *parseFile = (ParsePepFile *) Q_NULLPTR;
+        UiConverterInterface *parseFile = (UiConverterInterface *) Q_NULLPTR;
 #ifdef ADL_EDL_FILES
         bool isMedmFile = fileName.endsWith (".adl");
         bool isEdmFile = fileName.endsWith (".edl");
@@ -3134,8 +3147,6 @@ void CaQtDM_Lib::HandleWidget(QWidget *w1, QString macro, bool firstPass, bool t
             }
         }
         delete other_s;
-        ParseOtherFile *otherFile = (ParseOtherFile *) Q_NULLPTR;
-        bool convertOK = false;
 #endif
 
         // ui file or prc file or other file?
@@ -3187,12 +3198,13 @@ void CaQtDM_Lib::HandleWidget(QWidget *w1, QString macro, bool firstPass, bool t
         // special files exist, then parse first time
         QFileInfo fi(fileName);
         if(fi.exists()) {
-            QString errorString = "";
-            if(prcFile) parseFile = new ParsePepFile(fileName, pepPrint);
+            bool useConverter = prcFile;
 #ifdef ADL_EDL_FILES
-            if(isMedmFile || isEdmFile) otherFile = new ParseOtherFile(fileName, convertOK, errorString);
-            if(errorString.length() > 0) postMessage(QtDebugMsg, (char*) qasc(errorString));
+            useConverter = useConverter || isMedmFile || isEdmFile;
 #endif
+            if(useConverter) parseFile = UiConverterFactory::create(fileName, pepPrint);
+            if((parseFile != (UiConverterInterface *) Q_NULLPTR) && (parseFile->errorString().length() > 0))
+                postMessage(QtDebugMsg, (char*) qasc(parseFile->errorString()));
         }
 
         qCDebug(caIncludeLog) << "caInclude Load:" << fileName;
@@ -3231,17 +3243,9 @@ void CaQtDM_Lib::HandleWidget(QWidget *w1, QString macro, bool firstPass, bool t
             QFileInfo fi(fileName);
             if(fi.exists()) {
                 qint64 diff=0;
-                // load prc or ui file
-                if(prcFile) {
-                    // load new file
-                    thisW = parseFile->load(this);
-
-#ifdef ADL_EDL_FILES
-                } else if(isMedmFile || isEdmFile) {
-                    if(convertOK) {
-                        thisW = otherFile->load(this);
-                    }
-#endif
+                // load converted (prc/adl/edl) or plain ui file
+                if(parseFile != (UiConverterInterface *) Q_NULLPTR) {
+                    if(parseFile->ok()) thisW = parseFile->load(this);
 
                 } else {
 #if !defined(useElapsedTimer)
@@ -3434,16 +3438,12 @@ void CaQtDM_Lib::HandleWidget(QWidget *w1, QString macro, bool firstPass, bool t
             }
         } // end for
 
-        if(parseFile != (ParsePepFile *) Q_NULLPTR ) {
+        if(parseFile != (UiConverterInterface *) Q_NULLPTR ) {
+            // #!title of the new prc parser: apply to the top level window
+            if(this->prcFile && !parseFile->title().isEmpty()) setWindowTitle(parseFile->title());
             delete parseFile;
-            parseFile = (ParsePepFile *) Q_NULLPTR;
+            parseFile = (UiConverterInterface *) Q_NULLPTR;
         }
-#ifdef ADL_EDL_FILES
-        if(otherFile != (ParseOtherFile *) Q_NULLPTR ) {
-            delete otherFile;
-            otherFile = (ParseOtherFile *) Q_NULLPTR;
-        }
-#endif
 
         // resize the include widget
         if((thisW != (QWidget *) Q_NULLPTR ) && (!prcFile) && includeWidget->getAdjustSize() && includeWidget->getStacking() != caInclude::Positions) {
@@ -3959,6 +3959,38 @@ void CaQtDM_Lib::HandleWidget(QWidget *w1, QString macro, bool firstPass, bool t
         tableWidget->setToolTip("select row or columns, then with Ctrl+C you can copy to the clipboard\ninside X11 you can then do shft+ins\nwhen doubleclicking on a value, you may execute a shell script for that device");
 
         connect(tableWidget, SIGNAL(TableDoubleClickedSignal(QString)), this, SLOT(Callback_TableDoubleClicked(QString)));
+
+        // alarm handler tree: the widget parses its alh configuration and lists the pvs, the lib subscribes and writes
+        //==================================================================================================================
+    } else if(caAlarmTree* alarmTree = qobject_cast<caAlarmTree *>(w1)) {
+
+        w1->setProperty("ObjectType", caAlarmTree_Widget);
+        connect(alarmTree, SIGNAL(writeRequested(QString,QString,bool)), this, SLOT(Callback_AlarmTreeWrite(QString,QString,bool)));
+        connect(alarmTree, SIGNAL(calcRequested(QString,QVector<double>,double*,bool*)),
+                this, SLOT(Callback_AlarmTreeCalc(QString,QVector<double>,double*,bool*)), Qt::DirectConnection);
+        // log window before loading, the "start" event is emitted while loading
+        QString logTarget = alarmTree->getLogTarget();
+        if(!logTarget.isEmpty()) {
+            caAlarmLog *alarmLog = myWidget->findChild<caAlarmLog *>(logTarget);
+            if(alarmLog != (caAlarmLog *) Q_NULLPTR) connect(alarmTree, SIGNAL(alarmEvent(QVariantMap)), alarmLog, SLOT(appendEvent(QVariantMap)));
+            else postMessage(QtWarningMsg, (char*) qasc(QString("caAlarmTree %1: logTarget %2 not found").arg(w1->objectName(), logTarget)));
+        }
+        alarmTree->loadConfiguration(map);
+
+        // addMonitor nests the previous tooltip into the new one on every call, keep it empty inside the loop
+        foreach(const caAlarmTree::PvRequest &request, alarmTree->requestedPvs()) {
+            specData[0] = request.specId;
+            w1->setToolTip(QString());
+            int num = addMonitor(myWidget, &kData, request.pv, w1, specData, map, &pv);
+            alarmTree->setResolvedPv(request.specId, pv);
+            integerList.append(num);
+            nbMonitors++;
+        }
+        specData[0] = 0;
+        integerList.insert(0, nbMonitors);
+        alarmTree->setProperty("MonitorList", integerList);
+        if(!vncServer) alarmTree->setToolTip(ToolTipPrefix + alarmTree->resolvedConfigFile() + QString(" (%1 pvs)").arg(nbMonitors) + ToolTipPostfix);
+        alarmTree->setProperty("Taken", true);
 
         //==================================================================================================================
     } else if(caWaveTable* wavetableWidget = qobject_cast<caWaveTable *>(w1)) {
@@ -7021,6 +7053,10 @@ void CaQtDM_Lib::Callback_UpdateWidget(int indx, QWidget *w,
             tableWidget->displayText(row, 2, NOTCONNECTED, "NC");
         }
 
+        // alarm handler tree: routed by specData[0] inside the widget=========================================
+    } else if(caAlarmTree *alarmTree = qobject_cast<caAlarmTree *>(w)) {
+        alarmTree->dataUpdate(String, data);
+
         // table for waveform values==========================================================================
     } else if(caWaveTable *wavetableWidget = qobject_cast<caWaveTable *>(w)) {
 
@@ -7679,6 +7715,37 @@ void CaQtDM_Lib::Callback_TextEntryChanged(const QString& text)
 
     fType = (FormatType) w->getFormatType();
     TreatRequestedValue(w->getPV(), text, fType, w1);
+}
+
+/**
+ * caAlarmTree asks for a write ($SEVRPV, $ACKPV, $HEARTBEATPV, $FORCEPV, config pv); all of them are monitored by the tree
+ */
+void CaQtDM_Lib::Callback_AlarmTreeWrite(const QString &pv, const QString &text, bool asString)
+{
+    QWidget *w = qobject_cast<QWidget *>(sender());
+    const QString pvName = pv.trimmed();
+    if(w == (QWidget *) Q_NULLPTR || pvName.isEmpty()) return;
+    knobData *kPtr = mutexKnobDataP->getMutexKnobDataPV(w, pvName);
+    if(kPtr == (knobData *) Q_NULLPTR) {
+        postMessage(QtWarningMsg, (char*) qasc(QString("caAlarmTree %1: write to unmonitored pv %2 ignored").arg(w->objectName(), pvName)));
+        return;
+    }
+    if(!kPtr->edata.connected) return;
+    if(!kPtr->edata.accessW) {
+        postMessage(QtWarningMsg, (char*) qasc(QString("caAlarmTree %1: no write access to %2").arg(w->objectName(), pvName)));
+        return;
+    }
+    TreatRequestedValue(pvName, text, asString ? string : decimal, w);
+}
+
+/**
+ * caAlarmTree $FORCEPV_CALC: EPICS calc evaluated here, directly connected so the result is available at once
+ */
+void CaQtDM_Lib::Callback_AlarmTreeCalc(const QString &expr, const QVector<double> &inputs, double *result, bool *ok)
+{
+    QString error;
+    *ok = evaluateCalc(expr, inputs.constData(), inputs.size(), result, &error);
+    if(!*ok) postMessage(QtWarningMsg, (char*) qasc(QString("caAlarmTree calc <%1>: %2").arg(expr, error)));
 }
 
 void CaQtDM_Lib::Callback_WaveEntryChanged(const QString& text, int index)
@@ -8838,7 +8905,22 @@ void CaQtDM_Lib::DisplayContextMenu(QWidget* w)
     int nbMonitors = 0;
     if(MonitorList.size() > 0) nbMonitors = MonitorList.at(0).toInt();
 
-    if(caWidgetInterface* wif = dynamic_cast<caWidgetInterface *>(w)) {   // any caWidget with caWidgetInterface
+    if(caAlarmTree *alarmTree = qobject_cast<caAlarmTree *>(w)) {
+        // the property lists every channel, the menu is about the line under the cursor
+        MonitorList.clear();
+        nbMonitors = 0;
+        QString pvc = alarmTree->pvUnderCursor();
+        if(!pvc.isEmpty()) {
+            knobData *kPtr =  mutexKnobDataP->getMutexKnobDataPV(w, pvc);
+            if(kPtr != (knobData*) Q_NULLPTR) {
+                MonitorList.append(kPtr->index);
+                nbMonitors = 1;
+            }
+        }
+        MonitorList.insert(0, nbMonitors);
+        strcpy(colMode, "Alarm");
+
+    } else if(caWidgetInterface* wif = dynamic_cast<caWidgetInterface *>(w)) {   // any caWidget with caWidgetInterface
         QString pv[20];
         wif->getWidgetInfo(pv, nbMonitors, limitsDefault, precMode, limitsMode, Precision, colMode, limitsMax, limitsMin);
         // problem here not yet solved, while some major changes would be needed
@@ -9007,7 +9089,14 @@ void CaQtDM_Lib::DisplayContextMenu(QWidget* w)
     }
 
     // add some more actions
-    if(caWidgetInterface* wif = dynamic_cast<caWidgetInterface *>(w)) { // any caWidget with caWidgetInterface
+    if(caAlarmTree *alarmTree = qobject_cast<caAlarmTree *>(w)) {
+        alarmTree->addContextActions(myMenu);
+        if(nbMonitors > 0) {
+            myMenu.addSeparator();
+            myMenu.addAction(GETINFO);
+        }
+
+    } else if(caWidgetInterface* wif = dynamic_cast<caWidgetInterface *>(w)) { // any caWidget with caWidgetInterface
         wif->createContextMenu(myMenu);
 
         // for the camera cameraWidget
@@ -9300,20 +9389,36 @@ void CaQtDM_Lib::DisplayContextMenu(QWidget* w)
                                         // Use the key created by archiverCommon to distinguish data for the same pv but different widgets and curves.
                                         qstrncpy(specificKey, reinterpret_cast<char*>(kPtr->edata.info), sizeof(specificKey));
                                         plugininterface->pvGetDescription(specificKey, description);
-                                } else {
+                                } else if(!plugininterface->pvGetDescription(kPtr, description)) {
                                     plugininterface->pvGetDescription(kPtr->pv, description);
                                 }
                             }
                             info.append(description);
                             info.append("<br>"); // for Timestamp
-                            if(plugininterface != (ControlsInterface *) Q_NULLPTR) plugininterface->pvGetTimeStamp(kPtr->pv, timestamp);
-                            info.append(timestamp);
+                            if(plugininterface != (ControlsInterface *) Q_NULLPTR) {
+                                if(!plugininterface->pvGetTimeStamp(kPtr, timestamp)) plugininterface->pvGetTimeStamp(kPtr->pv, timestamp);
+                            }
+#if QT_VERSION > 0x050000
+                            info.append(QString(timestamp).toHtmlEscaped());
+#else
+                            info.append(Qt::escape(timestamp));
+#endif
                         }
                         info.append("<br>Type: ");
                         info.append(caTypeStr[kPtr->edata.fieldtype]);
 
                         snprintf(asc, MAX_STRING_LENGTH, "<br>Count: %d", kPtr->edata.valueCount);
                         info.append(asc);
+                        switch(kPtr->edata.ntType) {
+                        case NT_SCALAR:       info.append("<br>NT: NTScalar"); break;
+                        case NT_SCALAR_ARRAY: info.append("<br>NT: NTScalarArray"); break;
+                        case NT_MATRIX:       info.append("<br>NT: NTMatrix"); break;
+                        default: break;
+                        }
+                        if(kPtr->edata.dimCount == 2) {
+                            snprintf(asc, MAX_STRING_LENGTH, "<br>Dim: %d x %d (matrix, row-major)", kPtr->edata.dim[0], kPtr->edata.dim[1]);
+                            info.append(asc);
+                        }
 
                         info.append("<br>Value: ");
                         const std::string edataUnits = QString::fromLatin1((const char*)&kPtr->edata.units,strlen(kPtr->edata.units)).toStdString();
@@ -10185,6 +10290,25 @@ double CaQtDM_Lib::getDoubleValueFromString(char *textValue, FormatType fType, c
 /**
   * this routine will treat the string, command, value to write to the pv
   */
+// EPICS calc for widgets without an EPICS dependency (caAlarmTree $FORCEPV_CALC via Callback_AlarmTreeCalc)
+bool CaQtDM_Lib::evaluateCalc(const QString &expr, const double *inputs, int nInputs, double *result, QString *errorText)
+{
+    double valueArray[MAX_CALC_INPUTS];
+    char post[calcstring_length], calcString[calcstring_length];
+    short errnum = 0;
+    for(int i = 0; i < MAX_CALC_INPUTS; i++) valueArray[i] = (i < nInputs) ? inputs[i] : 0.0;
+    qstrncpy(calcString, qasc(expr), calcstring_length);
+    if(postfix(calcString, post, &errnum)) {
+        if(errorText != Q_NULLPTR) *errorText = QString("invalid calc '%1' (error %2)").arg(expr).arg(errnum);
+        return false;
+    }
+    if(calcPerform(valueArray, result, post)) {
+        if(errorText != Q_NULLPTR) *errorText = QString("calc '%1' could not be performed").arg(expr);
+        return false;
+    }
+    return true;
+}
+
 void CaQtDM_Lib::TreatRequestedValue(QString pvo, QString text, FormatType fType, QWidget *w)
 {
     char errmess[SMALL_STRING_LENGTH];
@@ -10391,137 +10515,103 @@ void CaQtDM_Lib::TreatRequestedValue(QString pvo, QString text, FormatType fType
   */
 void CaQtDM_Lib::TreatRequestedWave(QString pvo, QString text, caWaveTable::FormatType fType, int index, QWidget *w)
 {
-    char    errmess[SMALL_STRING_LENGTH], sdata[40], asc[MAX_STRING_LENGTH];
-    int32_t data32[1];
-    int16_t data16[1];
-    float   fdata[1];
-    double  value, ddata[1];
-    long    longValue;
-    char    *end = Q_NULLPTR, textValue[SMALL_STRING_LENGTH];
-    bool    match;
-
-    QString pv = pvo.trimmed();
-
-    //ControlsInterface * plugininterface = (ControlsInterface *) w->property("Interface").value<void *>();
-    ControlsInterface *plugininterface = getPluginInterface((QWidget*) w);
+    ControlsInterface *plugininterface = getPluginInterface(w);
     if(plugininterface == (ControlsInterface *) Q_NULLPTR) return;
+    knobData *kPtr = mutexKnobDataP->getMutexKnobDataPV(w, pvo.trimmed());
+    if(kPtr == (knobData *) Q_NULLPTR || index < 0) return;
 
-    FormatType fTypeNew;
+    FormatType format = decimal;
+    if(fType == caWaveTable::octal) format = octal;
+    else if(fType == caWaveTable::hexadecimal) format = hexadecimal;
+    else if(fType == caWaveTable::string) format = string;
 
-    if(fType == caWaveTable::octal) fTypeNew = octal;
-    else if(fType == caWaveTable::hexadecimal) fTypeNew = hexadecimal;
-    else if(fType == caWaveTable::string) fTypeNew = string;
-    else fTypeNew = decimal;
+    QVector<float> floats;
+    QVector<double> doubles;
+    QVector<int16_t> shorts;
+    QVector<int32_t> longs;
+    QByteArray chars;
+    int count;
+    char textValue[SMALL_STRING_LENGTH];
+    qstrncpy(textValue, qasc(text), sizeof(textValue));
+    char *end = Q_NULLPTR;
 
-    qCDebug(caQtDMLibLog) << "treat requested wave";
-    knobData *kPtr = mutexKnobDataP->getMutexKnobDataPV(w, pv);
-    if(kPtr == (knobData *) Q_NULLPTR)return;
+    {
+        QMutexLocker locker(static_cast<QMutex *>(kPtr->mutex));
+        count = kPtr->edata.valueCount;
+        if(index >= count || kPtr->edata.dataB == (void *) Q_NULLPTR) return;
 
-    if(index >= kPtr->edata.valueCount) return;
-
-    QMutex *datamutex;
-    datamutex = (QMutex*) kPtr->mutex;
-    datamutex->lock();
-
-    qCDebug(caQtDMLibLog) << "fieldtype:" << kPtr->edata.fieldtype;
-    switch (kPtr->edata.fieldtype) {
-
-    case caINT:
-    case caLONG:
-    case caCHAR:
-        qstrncpy(textValue, qasc(text),SMALL_STRING_LENGTH);
-        longValue = getLongValueFromString(textValue, fTypeNew, &end);
-
-        if(kPtr->edata.fieldtype == caLONG) {
-            int32_t* P = (int32_t*) kPtr->edata.dataB;
-            P[index] = (int32_t) longValue;
-            if(!plugininterface->pvSetWave(kPtr,  fdata, ddata, data16, P, sdata, kPtr->edata.valueCount,
-                                  (char*) qasc(w->objectName().toLower()), errmess))
-            {
-                plugininterface->pvSetWave((char*) kPtr->pv,  fdata, ddata, data16, P, sdata, kPtr->edata.valueCount,
-                                  (char*) qasc(w->objectName().toLower()), errmess);
-            }
-        } else if(kPtr->edata.fieldtype == caINT) {
-            int16_t* P = (int16_t*) kPtr->edata.dataB;
-            P[index] = (int16_t) longValue;
-            if(!plugininterface->pvSetWave(kPtr, fdata, ddata, P, data32, sdata, kPtr->edata.valueCount,
-                                  (char*) qasc(w->objectName().toLower()), errmess))
-            {
-                plugininterface->pvSetWave((char*) kPtr->pv, fdata, ddata, P, data32, sdata, kPtr->edata.valueCount,
-                                  (char*) qasc(w->objectName().toLower()), errmess);
-            }
-        } else {
-            if(fTypeNew == string) {
-                char* P = (char*) kPtr->edata.dataB;
-                P[index] = textValue[0];
-                if(!plugininterface->pvSetWave(kPtr,  fdata, ddata, data16, data32, P, kPtr->edata.valueCount,
-                                     (char*) qasc(w->objectName().toLower()), errmess))
-                {
-                    plugininterface->pvSetWave((char*) kPtr->pv,  fdata, ddata, data16, data32, P, kPtr->edata.valueCount,
-                                     (char*) qasc(w->objectName().toLower()), errmess);
-                }
-            } else {
-                char* P = (char*) kPtr->edata.dataB;
-                P[index] = (char) ((int) longValue);
-                if(!plugininterface->pvSetWave(kPtr, fdata, ddata, data16, data32, P, kPtr->edata.valueCount,
-                                     (char*) qasc(w->objectName().toLower()), errmess))
-                {
-                    plugininterface->pvSetWave((char*) kPtr->pv, fdata, ddata, data16, data32, P, kPtr->edata.valueCount,
-                                     (char*) qasc(w->objectName().toLower()), errmess);
-                }
-            }
+        int elementSize;
+        switch(kPtr->edata.fieldtype) {
+        case caFLOAT: elementSize = sizeof(float); break;
+        case caDOUBLE: elementSize = sizeof(double); break;
+        case caINT: elementSize = sizeof(int16_t); break;
+        case caLONG: elementSize = sizeof(int32_t); break;
+        case caCHAR: elementSize = sizeof(char); break;
+        default:
+            locker.unlock();
+            postMessage(QtDebugMsg, (char *) "Unsupported waveform type for writing");
+            return;
         }
+        if(qint64(count) * elementSize > kPtr->edata.dataSize) return;
 
-
-        break;
-
-    case caSTRING:
-        snprintf(asc, MAX_STRING_LENGTH, "writing of strings for treatRequestedWave is not yet supported\n");
-        postMessage(QtDebugMsg, asc);
-        break;
-
-    case caFLOAT:
-    case caDOUBLE:
-        match = false;
-        // Treat as a double
-        qstrncpy(textValue, qasc(text),SMALL_STRING_LENGTH);
-        value = getDoubleValueFromString(textValue, fTypeNew, &end);
-        if(*end == '\0' && end != textValue) {        // decoded
-            match = true;
-        }
-        if(match) {
+        // Own the write buffer so synchronous plugin updates can replace dataB.
+        switch(kPtr->edata.fieldtype) {
+        case caFLOAT:
+        case caDOUBLE: {
+            const double value = getDoubleValueFromString(textValue, format, &end);
+            if(*end != '\0' || end == textValue) {
+                locker.unlock();
+                char message[MAX_STRING_LENGTH];
+                snprintf(message, sizeof(message), "Invalid value: pv=%s value= \"%s\"\n", kPtr->pv, textValue);
+                postMessage(QtDebugMsg, message);
+                return;
+            }
             if(kPtr->edata.fieldtype == caFLOAT) {
-                float* P = (float*) kPtr->edata.dataB;
-                P[index] = (float) value;
-                if(!plugininterface->pvSetWave(kPtr,  P, ddata, data16, data32, sdata, kPtr->edata.valueCount,
-                                     (char*) qasc(w->objectName().toLower()), errmess))
-                {
-                    plugininterface->pvSetWave((char*) kPtr->pv,  P, ddata, data16, data32, sdata, kPtr->edata.valueCount,
-                                     (char*) qasc(w->objectName().toLower()), errmess);
-                }
-            } else  {
-                double* P = (double*) kPtr->edata.dataB;
-                P[index] = value;
-                if(!plugininterface->pvSetWave(kPtr, fdata, P, data16, data32, sdata, kPtr->edata.valueCount,
-                                     (char*) qasc(w->objectName().toLower()), errmess))
-                {
-                    plugininterface->pvSetWave((char*) kPtr->pv, fdata, P, data16, data32, sdata, kPtr->edata.valueCount,
-                                     (char*) qasc(w->objectName().toLower()), errmess);
-                }
+                floats.resize(count);
+                memcpy(floats.data(), kPtr->edata.dataB, count * sizeof(float));
+                floats[index] = (float) value;
+            } else {
+                doubles.resize(count);
+                memcpy(doubles.data(), kPtr->edata.dataB, count * sizeof(double));
+                doubles[index] = value;
             }
-        } else {
-            char asc[MAX_STRING_LENGTH];
-            snprintf(asc, MAX_STRING_LENGTH, "Invalid value: pv=%s value= \"%s\"\n", kPtr->pv, textValue);
-            postMessage(QtDebugMsg, asc);
+            break;
         }
-        break;
-
-    default:
-        snprintf(asc, MAX_STRING_LENGTH, "unhandled epics type (%d) in treatRequestedWave\n", kPtr->edata.fieldtype);
-        postMessage(QtDebugMsg, asc);
+        case caINT: {
+            const long value = getLongValueFromString(textValue, format, &end);
+            shorts.resize(count);
+            memcpy(shorts.data(), kPtr->edata.dataB, count * sizeof(int16_t));
+            shorts[index] = (int16_t) value;
+            break;
+        }
+        case caLONG: {
+            const long value = getLongValueFromString(textValue, format, &end);
+            longs.resize(count);
+            memcpy(longs.data(), kPtr->edata.dataB, count * sizeof(int32_t));
+            longs[index] = (int32_t) value;
+            break;
+        }
+        case caCHAR:
+            chars = QByteArray(static_cast<const char *>(kPtr->edata.dataB), count);
+            chars[index] = format == string ? textValue[0]
+                : (char) ((int) getLongValueFromString(textValue, format, &end));
+            break;
+        }
     }
 
-    datamutex->unlock();
+    float *fdata = floats.isEmpty() ? Q_NULLPTR : floats.data();
+    double *ddata = doubles.isEmpty() ? Q_NULLPTR : doubles.data();
+    int16_t *data16 = shorts.isEmpty() ? Q_NULLPTR : shorts.data();
+    int32_t *data32 = longs.isEmpty() ? Q_NULLPTR : longs.data();
+    char *sdata = chars.isEmpty() ? Q_NULLPTR : chars.data();
+    QByteArray object = w->objectName().toLower().toLatin1();
+    char errmess[SMALL_STRING_LENGTH] = {};
+    // Do not hold the data mutex across a plugin call.
+    if(!plugininterface->pvSetWave(kPtr, fdata, ddata, data16, data32, sdata,
+                                  count, object.data(), errmess)) {
+        plugininterface->pvSetWave(kPtr->pv, fdata, ddata, data16, data32, sdata,
+                                   count, object.data(), errmess);
+    }
 }
 
 
@@ -11121,6 +11211,10 @@ void CaQtDM_Lib::tapAndHoldTriggered(QObject *obj, QTapAndHoldGesture* tapAndHol
 }
 
 void CaQtDM_Lib::fingerswipeTriggered(FingerSwipeGesture *swipe) {
+    // the gesture event also arrives when the swipe starts; only evaluate the finished one
+    if (swipe->state() != Qt::GestureFinished) return;
+    qCDebug(caQtDMLibLog) << "swipe finished" << this << "ltr=" << swipe->isLeftToRight() << "rtl=" << swipe->isRightToLeft()
+                          << "btt=" << swipe->isBottomToTop() << "ttb=" << swipe->isTopToBottom();
     if (swipe->isLeftToRight()) {
         emit Signal_NextWindow();
         //postMessage(QtDebugMsg, (char*) "leftttoright");
@@ -11602,7 +11696,13 @@ void CaQtDM_Lib::mousePressEvent(QMouseEvent *event)
     mimeData->setData("application/x-hotspot", QByteArray::number(hotSpot.x()) + " " + QByteArray::number(hotSpot.y()));
 
 
-    if(caWidgetInterface* wif = dynamic_cast<caWidgetInterface *>(w)) {  // any caWidget with caWidgetInterface
+    // the alarm tree views are nested, look for the tree above the pressed child
+    caAlarmTree *alarmTree = (caAlarmTree *) Q_NULLPTR;
+    for(QWidget *p = w; p != (QWidget *) Q_NULLPTR && alarmTree == (caAlarmTree *) Q_NULLPTR && p != myWidget; p = p->parentWidget())
+        alarmTree = qobject_cast<caAlarmTree *>(p);
+    if(alarmTree != (caAlarmTree *) Q_NULLPTR) {
+        mimeData->setText(alarmTree->dragText());
+    } else if(caWidgetInterface* wif = dynamic_cast<caWidgetInterface *>(w)) {  // any caWidget with caWidgetInterface
         mimeData->setText(wif->getDragText());
     } else if(caCalc *calcWidget = qobject_cast<caCalc *>(w)) {
         mimeData->setText(calcWidget->getVariable());
