@@ -10,7 +10,7 @@ on:
     - cron: '0 2 * * *'
 
 env:
-  QT_MODULES: 'qtserialbus qtpositioning qt5compat qtserialport qt3d qtshadertools qtmultimedia qtsensors qtwebsockets qtimageformats qtwebview'
+  QT_MODULES: 'qtserialbus qtpositioning qt5compat qtserialport qtshadertools qtmultimedia qtsensors qtwebsockets qtimageformats qtwebview'
 
   DEPS_INSTALL_ROOT: ${{ github.workspace }}\deps
 
@@ -56,13 +56,39 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ matrix.qt-version }}
-          modules: ${{ env.QT_MODULES }}
+          modules: ${{ matrix.qt-version == '6.12.1' && env.QT_MODULES || format('{0} qt3d', env.QT_MODULES) }}
           host: windows
           target: desktop
+          arch: win64_msvc2022_64
           set-env: true
           cache: true
           # fixes bug to allow downloading newer qt
           aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@9e49c82edc6d946db376dec907cca5b4b486eec5'
+
+      - name: Install Qt 3D for Qt 6.12.1
+        if: matrix.qt-version == '6.12.1'
+        shell: pwsh
+        run: |
+          # Qt 6.12.1 publishes Qt 3D outside the main MSVC x64 repository.
+          $repository = 'https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_msvc2022_64_qt3d'
+          $package = 'qt.qt6.6121.addons.qt3d.win64_msvc2022_64'
+          $fileName = '6.12.1-0-202611180427qt3d-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z'
+          $archive = Join-Path $env:RUNNER_TEMP $fileName
+          Invoke-WebRequest -Uri "$repository/$package/$fileName" -OutFile $archive -ErrorAction Stop
+
+          $expectedHash = '9df697e75053465eee11de070c861e110ba7915d953a8aaa6b7f27f0fe2e2067'
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expectedHash) {
+            throw 'Qt 3D archive SHA-256 mismatch'
+          }
+
+          & 7z x $archive "-o$env:QT_ROOT_DIR" -y
+          if ($LASTEXITCODE -ne 0) {
+            throw "Qt 3D extraction failed with exit code $LASTEXITCODE"
+          }
+          if (-not (Test-Path (Join-Path $env:QT_ROOT_DIR 'bin/Qt63DCore.dll') -PathType Leaf) -or
+              -not (Test-Path (Join-Path $env:QT_ROOT_DIR 'mkspecs/modules/qt_lib_3dcore.pri') -PathType Leaf)) {
+            throw "Qt 3D installation is incomplete in $env:QT_ROOT_DIR"
+          }
 
       - name: Set up Visual Studio shell
         uses: egor-tensin/vs-shell@v2
