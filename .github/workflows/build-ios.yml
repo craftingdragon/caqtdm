@@ -10,15 +10,15 @@ on:
     - cron: '0 2 * * *'
 
 env:
-  QT_VERSION: 6.12.0
+  QT_VERSION: 6.12.1
   OPENSSL_LTS_SERIES: '3.5'
   QWT_VERSION: v6.3.0
   EPICS_VERSION: R7.0.11
   IOS_DEPLOYMENT_TARGET: '18.0'
   QT_ROOT: ${{ github.workspace }}/.ci-cache/Qt
-  QT_HOST_ROOT: ${{ github.workspace }}/.ci-cache/Qt/6.12.0/macos-host
-  QT_IOS_DEVICE_ROOT: ${{ github.workspace }}/.ci-cache/Qt/6.12.0/ios-device
-  QT_IOS_SIMULATOR_ROOT: ${{ github.workspace }}/.ci-cache/Qt/6.12.0/ios-simulator-arm64
+  QT_HOST_ROOT: ${{ github.workspace }}/.ci-cache/Qt/6.12.1/macos-host
+  QT_IOS_DEVICE_ROOT: ${{ github.workspace }}/.ci-cache/Qt/6.12.1/ios-device
+  QT_IOS_SIMULATOR_ROOT: ${{ github.workspace }}/.ci-cache/Qt/6.12.1/ios-simulator-arm64
   OPENSSL_IOS_ROOT: ${{ github.workspace }}/.ci-cache/openssl-ios
   EPICS_BASE: ${{ github.workspace }}/.ci-cache/ios-deps/epics-base
   EPICS_HOST_ARCH: darwin-aarch64
@@ -43,7 +43,7 @@ jobs:
         run: bash ci/ios/resolve-openssl.sh
 
   build-qt-host:
-    name: Build Qt 6.12.0 macOS host
+    name: Build Qt 6.12.1 macOS host
     runs-on: macos-15
     permissions:
       contents: read
@@ -100,7 +100,7 @@ jobs:
           bash ci/ios/verify-qt-host.sh "${QT_HOST_ROOT}"
 
   build-qt-ios:
-    name: Build Qt 6.12.0 ${{ matrix.name }} SDK
+    name: Build Qt 6.12.1 ${{ matrix.name }} SDK
     runs-on: macos-15
     needs: [build-qt-host, resolve-openssl]
     strategy:

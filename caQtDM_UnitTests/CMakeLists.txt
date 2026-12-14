@@ -67,6 +67,8 @@ add_executable(tst_qtcontrols
     tst_qtcontrols/tst_caimage.cpp
     tst_qtcontrols/tst_alhparser.cpp
     tst_qtcontrols/tst_alarmtree_logic.cpp
+    tst_qtcontrols/tst_fontscaling.cpp
+    tst_qtcontrols/tst_qenum.cpp
     "${_tests_src}/pvdialog.cpp"
     "${PROJECT_SOURCE_DIR}/caQtDM_Parsers/alhParserSrc/alhmodel.cpp"
     "${PROJECT_SOURCE_DIR}/caQtDM_Parsers/alhParserSrc/alhconfigparser.cpp"
@@ -80,6 +82,8 @@ add_executable(tst_qtcontrols
     tst_qtcontrols/tst_caimage.h
     tst_qtcontrols/tst_alhparser.h
     tst_qtcontrols/tst_alarmtree_logic.h
+    tst_qtcontrols/tst_fontscaling.h
+    tst_qtcontrols/tst_qenum.h
     tst_qtcontrols/tst_numeric_suite.h
     tst_qtcontrols/fakeformwindow.h
     "${_tests_src}/pvdialog.h")

@@ -33,7 +33,7 @@ jobs:
       fail-fast: false
       matrix:
         windows-version: ['windows-2025']
-        qt-version: ['6.10.3', '6.11.2']
+        qt-version: ['6.11.3', '6.12.1']
         qwt-version: ['6.3']
         zeromq-version: ['4.3.5']
         epics-version: ['R7.0.11']
@@ -272,7 +272,7 @@ jobs:
 
       - name: Clone Qwt
         if: steps.cache-qwt.outputs.cache-hit != 'true'
-        run: git clone https://git.code.sf.net/p/qwt/git --single-branch --branch qwt-${{ matrix.qwt-version }} qwt-src
+        run: git clone https://github.com/uwerat/qwt.git --single-branch --branch qwt-${{ matrix.qwt-version }} qwt-src
         working-directory: ${{ github.workspace }}
 
       - name: Configure, Build and Install Qwt
